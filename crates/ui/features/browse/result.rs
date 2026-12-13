@@ -460,11 +460,7 @@ fn result_cell(
     if result.displays_binary_as_text()
         && let Some(QueryValue::Blob(bytes)) = result.value_at(row, col)
     {
-        return Cell::from(truncate_display_text(
-            &String::from_utf8_lossy(bytes),
-            true,
-            max_width,
-        ));
+        return Cell::from(binary_hex_display_at_width(bytes, max_width));
     }
     let Some(value) = result.value_at(row, col) else {
         return Cell::default();
@@ -494,7 +490,7 @@ fn display_width_at(result: &QueryResult, row: usize, col: usize) -> Option<usiz
     if result.displays_binary_as_text()
         && let Some(QueryValue::Blob(bytes)) = result.value_at(row, col)
     {
-        return Some(escaped_display_width(&String::from_utf8_lossy(bytes)));
+        return Some(binary_hex_display_width(bytes));
     }
     if result.has_typed_values() {
         result.value_at(row, col).map(query_value_display_width)
@@ -581,6 +577,33 @@ fn truncate_display_text(value: &str, escape_controls: bool, max_width: usize) -
     }
 
     display
+}
+
+fn binary_hex_display_at_width(bytes: &[u8], max_width: usize) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let width = binary_hex_display_width(bytes);
+    let truncated = width > max_width;
+    if truncated && max_width < 3 {
+        return ".".repeat(max_width);
+    }
+    let visible = if truncated { max_width - 3 } else { width };
+    let mut display = String::with_capacity(width.min(max_width));
+    display.push_str(&"0x"[..visible.min(2)]);
+    display.extend(
+        bytes
+            .iter()
+            .flat_map(|byte| [HEX[usize::from(byte >> 4)], HEX[usize::from(byte & 0x0f)]])
+            .take(visible.saturating_sub(2))
+            .map(char::from),
+    );
+    if truncated {
+        display.push_str("...");
+    }
+    display
+}
+
+fn binary_hex_display_width(bytes: &[u8]) -> usize {
+    2usize.saturating_add(bytes.len().saturating_mul(2))
 }
 
 fn blob_display_value_at_width(value: &QueryValue, max_width: usize) -> String {
@@ -970,44 +993,62 @@ mod tests {
             );
         }
 
-        #[test]
-        fn binary_text_uses_text_display_and_width() {
-            let result = QueryResult::success_with_values(
+        #[rstest]
+        #[case(b"valid UTF-8".as_slice(), "0x76616C6964205554462D38")]
+        #[case(b"line\nbreak".as_slice(), "0x6C696E650A627265616B")]
+        #[case(b"".as_slice(), "0x")]
+        #[case(&[0xff, 0x00, 0x80], "0xFF0080")]
+        fn mysql_binary_preview_matches_adhoc_hex(#[case] bytes: &[u8], #[case] expected: &str) {
+            let preview = QueryResult::success_with_values(
                 String::new(),
                 vec!["payload".into()],
-                vec![vec![QueryValue::Blob(b"abcdefghijklmnop".to_vec())]],
+                vec![vec![QueryValue::Blob(bytes.to_vec())]],
                 0,
                 QuerySource::Preview,
             )
             .with_binary_text_display();
+            let adhoc = QueryResult::success_with_values(
+                String::new(),
+                vec!["payload".into()],
+                vec![vec![QueryValue::text(expected)]],
+                0,
+                QuerySource::Adhoc,
+            );
 
             assert_eq!(
-                result_cell(&result, 0, 0, 50, &DEFAULT_THEME),
-                Cell::from("abcdefghijklmnop")
+                result_cell(&preview, 0, 0, 64, &DEFAULT_THEME),
+                result_cell(&adhoc, 0, 0, 64, &DEFAULT_THEME)
             );
-            assert_eq!(display_width_at(&result, 0, 0), Some(16));
             assert_eq!(
-                result_cell(&result, 0, 0, 8, &DEFAULT_THEME),
-                Cell::from("abcde...")
+                display_width_at(&preview, 0, 0),
+                display_width_at(&adhoc, 0, 0)
             );
         }
 
         #[test]
-        fn binary_preview_column_fits_escaped_line_breaks() {
-            let result = QueryResult::success_with_values(
+        fn mysql_binary_preview_truncates_hex_like_adhoc_text() {
+            let bytes = b"valid UTF-8";
+            let preview = QueryResult::success_with_values(
                 String::new(),
-                vec!["blob_col".into()],
-                vec![vec![QueryValue::Blob(b"line1\nline2\r\nline3".to_vec())]],
+                vec!["payload".into()],
+                vec![vec![QueryValue::Blob(bytes.to_vec())]],
                 0,
                 QuerySource::Preview,
             )
             .with_binary_text_display();
-
-            let width = calculate_result_ideal_widths(&result)[0];
-            assert_eq!(
-                result_cell(&result, 0, 0, usize::from(width), &DEFAULT_THEME),
-                Cell::from(r"line1\nline2\r\nline3")
+            let adhoc = QueryResult::success_with_values(
+                String::new(),
+                vec!["payload".into()],
+                vec![vec![QueryValue::text("0x76616C6964205554462D38")]],
+                0,
+                QuerySource::Adhoc,
             );
+            for width in [1, 2, 5, 8] {
+                assert_eq!(
+                    result_cell(&preview, 0, 0, width, &DEFAULT_THEME),
+                    result_cell(&adhoc, 0, 0, width, &DEFAULT_THEME)
+                );
+            }
         }
 
         #[test]
