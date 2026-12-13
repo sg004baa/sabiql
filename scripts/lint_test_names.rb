@@ -1,14 +1,14 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
+require "strscan"
+require "set"
+
 ROOT = File.expand_path("..", __dir__)
 DEFAULT_PATHS = [
   "crates",
   "tests",
 ].freeze
-TEST_ONLY_ITEM_PATTERN = /\A(?:(?:pub(?:\([^)]*\))?|unsafe|async|extern(?:\s+"[^"]+")?)\s+)*(fn|struct|impl|const|type|static)\b/
-MODULE_PATTERN = /\A(?:(?:pub(?:\([^)]*\))?|unsafe)\s+)*mod\s+([a-zA-Z0-9_]+)\s*\{/
-PRIVATE_TEST_USE_PATTERN = /\Ause\b/
 
 def rust_files(paths)
   patterns = paths.flat_map do |path|

@@ -369,16 +369,6 @@ impl PostgresAdapter {
             .with_command_tag(tag)
     }
 
-    #[cfg(test)]
-    fn csv_result(
-        query: &str,
-        csv_block: &str,
-        elapsed: u64,
-        source: QuerySource,
-    ) -> Result<QueryResult, DbOperationError> {
-        Self::csv_result_with_null_marker(query, csv_block, elapsed, source, "__test_null__")
-    }
-
     fn csv_result_with_null_marker(
         query: &str,
         csv_block: &str,
@@ -658,17 +648,26 @@ mod tests {
 
     mod csv_parsing {
         use crate::app::ports::outbound::DbOperationError;
-        use crate::domain::QuerySource;
+        use crate::domain::{QueryResult, QuerySource};
+
+        fn csv_result(
+            query: &str,
+            csv_block: &str,
+            elapsed: u64,
+            source: QuerySource,
+        ) -> Result<QueryResult, DbOperationError> {
+            super::super::PostgresAdapter::csv_result_with_null_marker(
+                query,
+                csv_block,
+                elapsed,
+                source,
+                "__test_null__",
+            )
+        }
 
         #[test]
         fn empty_csv_returns_empty_query_result() {
-            let result = super::super::PostgresAdapter::csv_result(
-                "SELECT * FROM users",
-                "",
-                17,
-                QuerySource::Preview,
-            )
-            .unwrap();
+            let result = csv_result("SELECT * FROM users", "", 17, QuerySource::Preview).unwrap();
 
             assert!(result.columns.is_empty());
             assert_eq!(result.data_row_count(), 0);
@@ -693,7 +692,7 @@ mod tests {
 
         #[test]
         fn standard_csv_returns_columns_and_text_rows() {
-            let result = super::super::PostgresAdapter::csv_result(
+            let result = csv_result(
                 "SELECT id, name FROM users",
                 "id,name\n1,alice\n2,bob",
                 23,
@@ -718,7 +717,7 @@ mod tests {
 
         #[test]
         fn quoted_multibyte_csv_preserves_fields_and_rows() {
-            let result = super::super::PostgresAdapter::csv_result(
+            let result = csv_result(
                 "SELECT name, description FROM users",
                 "名前,説明\n太郎,\"hello, 世界\"\n花子,\"line1\nline2\"",
                 31,
@@ -740,7 +739,7 @@ mod tests {
 
         #[test]
         fn invalid_csv_returns_csv_parse_error() {
-            let error = super::super::PostgresAdapter::csv_result(
+            let error = csv_result(
                 "SELECT id, name FROM users",
                 "id,name\n1,alice\n2,bob,extra",
                 41,

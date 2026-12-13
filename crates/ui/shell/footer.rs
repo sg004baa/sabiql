@@ -215,7 +215,7 @@ mod tests {
 
         let hints = get_context_hints(&state);
 
-        assert_eq!(contains(&hints, ("Tab/⇧Tab", "InsTabs")), expected_visible);
+        assert_eq!(contains(&hints, ("]/[", "InsTabs")), expected_visible);
     }
 
     #[test]

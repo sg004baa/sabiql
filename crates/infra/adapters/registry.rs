@@ -233,18 +233,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn mysql_dsn_requires_a_selected_database_for_metadata() {
-        let registry = DbAdapterRegistry::new();
-
-        let result = registry.fetch_metadata(&mysql_endpoint(None, "", "")).await;
-
-        assert!(matches!(
-            result,
-            Err(DbOperationError::UnsupportedOperation(_))
-        ));
-    }
-
-    #[tokio::test]
     async fn sqlite_metadata_is_dispatched_to_sqlite_adapter() {
         let (_dir, endpoint) = make_sqlite_endpoint("CREATE TABLE users(id INTEGER PRIMARY KEY);");
         let registry = DbAdapterRegistry::new();

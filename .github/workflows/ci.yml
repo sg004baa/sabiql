@@ -192,7 +192,7 @@ jobs:
       - name: Build the PR binary with Thin LTO
         if: github.event_name == 'pull_request'
         # A direct rustc opt-level override can enable debug assertions, so set it in the Cargo profile.
-        run: cargo rustc --config profile.release.package.sabiql.opt-level=0 --release --bin sabiql --features self-update --target x86_64-pc-windows-msvc -- -C lto=thin -C codegen-units=16
+        run: cargo rustc -p sabiql --config profile.release.package.sabiql.opt-level=0 --release --bin sabiql --features self-update --target x86_64-pc-windows-msvc -- -C lto=thin -C codegen-units=16
       - if: github.event_name != 'pull_request'
         run: cargo build --release --features self-update --target x86_64-pc-windows-msvc
 

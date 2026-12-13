@@ -2,7 +2,7 @@
 [Common]
 q | Quit application
 ? | Toggle help
-, | Open Settings
+, / Ctrl+K | Open Settings
 : | Enter command line
 F1 | Open Command Palette
 f | Toggle Focus mode
@@ -28,12 +28,13 @@ Enter | Enter cell selection at the current viewport anchor
 ↓ / ↑ | Scroll confirmation
 # None Default 2
 [Open / Switch]
-Ctrl+P | Open Table Picker
+Ctrl+P / / | Open Table Picker
 s | Open SQL Editor
 c | Open Connection Selector
 Ctrl+O | Open Query History
 1 / 2 / 3 | Switch pane focus
-Tab / Shift+Tab | Inspector prev/next tab
+Tab / Shift+Tab / > / < | Cycle panes
+] / [ | Inspector prev/next tab
 :sql | Open SQL Editor
 :settings | Open Settings
 :palette | Open Command Palette
@@ -42,6 +43,8 @@ Tab / Shift+Tab | Inspector prev/next tab
 r | Reload metadata
 Ctrl+E | Export result to CSV
 y | Copy DDL to clipboard
+Space | Mark or unmark the selected row
+S | Generate SQL from selected rows
 Esc | Cancel
 K | Open Row Detail
 Y | Copy the active cell value to clipboard
@@ -57,7 +60,6 @@ i | Edit active cell
 Esc | Discard pending draft
 :w | Preview and confirm changes
 Ctrl+A | Move to line start
-Ctrl+E | Move to line end
 Ctrl+B | Move left
 Ctrl+F | Move right
 Ctrl+H | Delete previous character
@@ -69,6 +71,7 @@ Ctrl+Y | Paste cut text
 Alt+B | Move to previous word
 Alt+F | Move to next word
 Alt+D | Cut next word
+Ctrl+E | Move to line end
 : | Open command line
 type | Edit cell value
 ← / → | Move cursor
@@ -83,7 +86,8 @@ h / l / ← / → | Move cursor left / right
 j / k / ↓ / ↑ / Ctrl+N / Ctrl+P | Move cursor down / up
 0 / $ / w / b / Home / End | Move by word or line boundary
 gg / G / H / M / L | Jump by buffer or viewport
-Esc | Close editor
+Esc / q | Close editor
+Ctrl+E | Edit SQL in $EDITOR
 Esc | Return to Normal mode
 ← / → / ↑ / ↓ | Move cursor
 Home / End | Line start/end
@@ -117,16 +121,17 @@ s | Switch to another connection
 d | Toggle error details and requirements
 y | Copy error to clipboard
 j / k / ↓ / ↑ / Ctrl+N / Ctrl+P | Scroll error
-Esc | Close
+Esc / q | Close
 Enter | Confirm selection
 j / k / ↓ / ↑ / Ctrl+N / Ctrl+P | Select connection
 n | New connection
 e | Edit connection
 d | Delete connection
-Esc | Close selector
+Esc / q | Close selector
 Tab / Shift+Tab | Next/Previous field
 Enter | Toggle dropdown
 Ctrl+S | Save and connect
+Ctrl+P | Browse for a SQLite file
 Esc | Cancel
 Enter | Confirm dropdown selection
 ↓ / Ctrl+N / ↑ / Ctrl+P | Dropdown navigation
@@ -168,14 +173,14 @@ Y | Copy row as JSON to clipboard
 h / l / ← / → | Scroll left / right
 PageDown / PageUp / Ctrl+F / Ctrl+B | Scroll full page down / up
 g / G / Home / End | Jump to top / bottom
-Esc | Close Row Detail modal
+Esc / q | Close Row Detail modal
 Tab / Shift+Tab | Switch tab
-Esc | Close editor
+Esc / q | Close editor
 # None Ide 0, Some(PostgreSQL) Ide 0, Some(MySQL) Ide 0, Some(SQLite) Ide 0
 [Common]
 q | Quit application
 ? | Toggle help
-, | Open Settings
+, / Ctrl+K | Open Settings
 : | Enter command line
 P | Open Command Palette
 f | Toggle Focus mode
@@ -186,12 +191,13 @@ R | Disable Read-Only mode
 :help | Show help
 # None Ide 2
 [Open / Switch]
-T | Open Table Picker
+T / / | Open Table Picker
 s | Open SQL Editor
 c | Open Connection Selector
 O | Open Query History
 1 / 2 / 3 | Switch pane focus
-Tab / Shift+Tab | Inspector prev/next tab
+Tab / Shift+Tab / > / < | Cycle panes
+] / [ | Inspector prev/next tab
 :sql | Open SQL Editor
 :settings | Open Settings
 :palette | Open Command Palette
@@ -200,6 +206,8 @@ Tab / Shift+Tab | Inspector prev/next tab
 r | Reload metadata
 E | Export result to CSV
 y | Copy DDL to clipboard
+Space | Mark or unmark the selected row
+S | Generate SQL from selected rows
 Esc | Cancel
 K | Open Row Detail
 Y | Copy the active cell value to clipboard
@@ -215,7 +223,6 @@ i | Edit active cell
 Esc | Discard pending draft
 :w | Preview and confirm changes
 Ctrl+A | Move to line start
-Ctrl+E | Move to line end
 Ctrl+B | Move left
 Ctrl+F | Move right
 Ctrl+H | Delete previous character
@@ -227,6 +234,7 @@ Ctrl+Y | Paste cut text
 Alt+B | Move to previous word
 Alt+F | Move to next word
 Alt+D | Cut next word
+Ctrl+E | Move to line end
 : | Open command line
 type | Edit cell value
 ← / → | Move cursor
@@ -241,7 +249,8 @@ h / l / ← / → | Move cursor left / right
 j / k / ↓ / ↑ / Ctrl+N / Ctrl+P | Move cursor down / up
 0 / $ / w / b / Home / End | Move by word or line boundary
 gg / G / H / M / L | Jump by buffer or viewport
-Esc | Close editor
+Esc / q | Close editor
+Ctrl+E | Edit SQL in $EDITOR
 Esc | Return to Normal mode
 ← / → / ↑ / ↓ | Move cursor
 Home / End | Line start/end
@@ -260,16 +269,17 @@ s | Switch to another connection
 d | Toggle error details and requirements
 y | Copy error to clipboard
 j / k / ↓ / ↑ / Ctrl+N / Ctrl+P | Scroll error
-Esc | Close
+Esc / q | Close
 Enter | Confirm selection
 j / k / ↓ / ↑ / Ctrl+N / Ctrl+P | Select connection
 n | New connection
 e | Edit connection
 d | Delete connection
-Esc | Close selector
+Esc / q | Close selector
 Tab / Shift+Tab | Next/Previous field
 Enter | Toggle dropdown
 Ctrl+S | Save and connect
+Ctrl+P | Browse for a SQLite file
 Esc | Cancel
 Enter | Confirm dropdown selection
 ↓ / Ctrl+N / ↑ / Ctrl+P | Dropdown navigation
@@ -278,13 +288,14 @@ Enter / Ctrl+S | Save and connect
 type | Edit connection setting
 # Some(PostgreSQL) Default 2, Some(MySQL) Default 2
 [Open / Switch]
-Ctrl+P | Open Table Picker
+Ctrl+P / / | Open Table Picker
 s | Open SQL Editor
 e | Open ER Diagram
 c | Open Connection Selector
 Ctrl+O | Open Query History
 1 / 2 / 3 | Switch pane focus
-Tab / Shift+Tab | Inspector prev/next tab
+Tab / Shift+Tab / > / < | Cycle panes
+] / [ | Inspector prev/next tab
 :sql | Open SQL Editor
 :erd | Open ER Diagram
 :settings | Open Settings
@@ -294,6 +305,8 @@ Tab / Shift+Tab | Inspector prev/next tab
 r | Reload metadata
 Ctrl+E | Export result to CSV
 y | Copy DDL to clipboard
+Space | Mark or unmark the selected row
+S | Generate SQL from selected rows
 Esc | Cancel
 K | Open Row Detail
 Y | Copy the active cell value to clipboard
@@ -310,7 +323,6 @@ i | Edit active cell
 Esc | Discard pending draft
 :w | Preview and confirm changes
 Ctrl+A | Move to line start
-Ctrl+E | Move to line end
 Ctrl+B | Move left
 Ctrl+F | Move right
 Ctrl+H | Delete previous character
@@ -322,6 +334,7 @@ Ctrl+Y | Paste cut text
 Alt+B | Move to previous word
 Alt+F | Move to next word
 Alt+D | Cut next word
+Ctrl+E | Move to line end
 : | Open command line
 type | Edit cell value
 ← / → | Move cursor
@@ -336,7 +349,8 @@ h / l / ← / → | Move cursor left / right
 j / k / ↓ / ↑ / Ctrl+N / Ctrl+P | Move cursor down / up
 0 / $ / w / b / Home / End | Move by word or line boundary
 gg / G / H / M / L | Jump by buffer or viewport
-Esc | Close editor
+Esc / q | Close editor
+Ctrl+E | Edit SQL in $EDITOR
 Alt+E | Run EXPLAIN ANALYZE on current query
 Esc | Return to Normal mode
 ← / → / ↑ / ↓ | Move cursor
@@ -347,6 +361,7 @@ Tab / Enter | Accept completion
 Esc | Dismiss completion
 y | Execute the confirmed statement
 Esc | Cancel and return to editor
+Ctrl+E | Edit JSON in $EDITOR
 # Some(PostgreSQL) Default 8, Some(MySQL) Default 8
 [Advanced]
 y | Copy full cell text
@@ -362,11 +377,11 @@ Y | Copy row as JSON to clipboard
 h / l / ← / → | Scroll left / right
 PageDown / PageUp / Ctrl+F / Ctrl+B | Scroll full page down / up
 g / G / Home / End | Jump to top / bottom
-Esc | Close Row Detail modal
+Esc / q | Close Row Detail modal
 Ctrl+E | Run EXPLAIN on current query
 Alt+E | Run EXPLAIN ANALYZE on current query
 Tab / Shift+Tab | Switch tab
-Esc | Close editor
+Esc / q | Close editor
 y | Copy to clipboard
 j / k / ↓ / ↑ / Ctrl+N / Ctrl+P | Scroll plan text
 e | Edit query in SQL tab
@@ -387,13 +402,14 @@ gg / G / H / M / L | Jump by buffer or viewport
 Esc / q | Close JSON detail
 # Some(PostgreSQL) Ide 2, Some(MySQL) Ide 2
 [Open / Switch]
-T | Open Table Picker
+T / / | Open Table Picker
 s | Open SQL Editor
 e | Open ER Diagram
 c | Open Connection Selector
 O | Open Query History
 1 / 2 / 3 | Switch pane focus
-Tab / Shift+Tab | Inspector prev/next tab
+Tab / Shift+Tab / > / < | Cycle panes
+] / [ | Inspector prev/next tab
 :sql | Open SQL Editor
 :erd | Open ER Diagram
 :settings | Open Settings
@@ -403,6 +419,8 @@ Tab / Shift+Tab | Inspector prev/next tab
 r | Reload metadata
 E | Export result to CSV
 y | Copy DDL to clipboard
+Space | Mark or unmark the selected row
+S | Generate SQL from selected rows
 Esc | Cancel
 K | Open Row Detail
 Y | Copy the active cell value to clipboard
@@ -419,7 +437,6 @@ i | Edit active cell
 Esc | Discard pending draft
 :w | Preview and confirm changes
 Ctrl+A | Move to line start
-Ctrl+E | Move to line end
 Ctrl+B | Move left
 Ctrl+F | Move right
 Ctrl+H | Delete previous character
@@ -431,6 +448,7 @@ Ctrl+Y | Paste cut text
 Alt+B | Move to previous word
 Alt+F | Move to next word
 Alt+D | Cut next word
+Ctrl+E | Move to line end
 : | Open command line
 type | Edit cell value
 ← / → | Move cursor
@@ -445,7 +463,8 @@ h / l / ← / → | Move cursor left / right
 j / k / ↓ / ↑ / Ctrl+N / Ctrl+P | Move cursor down / up
 0 / $ / w / b / Home / End | Move by word or line boundary
 gg / G / H / M / L | Jump by buffer or viewport
-Esc | Close editor
+Esc / q | Close editor
+Ctrl+E | Edit SQL in $EDITOR
 Alt+E | Run EXPLAIN ANALYZE on current query
 Esc | Return to Normal mode
 ← / → / ↑ / ↓ | Move cursor
@@ -456,6 +475,7 @@ Tab / Enter | Accept completion
 Esc | Dismiss completion
 y | Execute the confirmed statement
 Esc | Cancel and return to editor
+Ctrl+E | Edit JSON in $EDITOR
 # Some(PostgreSQL) Ide 8, Some(MySQL) Ide 8
 [Advanced]
 y | Copy full cell text
@@ -471,11 +491,11 @@ Y | Copy row as JSON to clipboard
 h / l / ← / → | Scroll left / right
 PageDown / PageUp / Ctrl+F / Ctrl+B | Scroll full page down / up
 g / G / Home / End | Jump to top / bottom
-Esc | Close Row Detail modal
+Esc / q | Close Row Detail modal
 E | Run EXPLAIN on current query
 Alt+E | Run EXPLAIN ANALYZE on current query
 Tab / Shift+Tab | Switch tab
-Esc | Close editor
+Esc / q | Close editor
 y | Copy to clipboard
 j / k / ↓ / ↑ / Ctrl+N / Ctrl+P | Scroll plan text
 e | Edit query in SQL tab
@@ -496,13 +516,14 @@ gg / G / H / M / L | Jump by buffer or viewport
 Esc / q | Close JSON detail
 # Some(SQLite) Default 2
 [Open / Switch]
-Ctrl+P | Open Table Picker
+Ctrl+P / / | Open Table Picker
 s | Open SQL Editor
 c | Open Connection Selector
 Ctrl+Shift+D | Open SQLite Diagnostics
 Ctrl+O | Open Query History
 1 / 2 / 3 | Switch pane focus
-Tab / Shift+Tab | Inspector prev/next tab
+Tab / Shift+Tab / > / < | Cycle panes
+] / [ | Inspector prev/next tab
 :sql | Open SQL Editor
 :settings | Open Settings
 :palette | Open Command Palette
@@ -521,10 +542,10 @@ Y | Copy row as JSON to clipboard
 h / l / ← / → | Scroll left / right
 PageDown / PageUp / Ctrl+F / Ctrl+B | Scroll full page down / up
 g / G / Home / End | Jump to top / bottom
-Esc | Close Row Detail modal
+Esc / q | Close Row Detail modal
 Ctrl+E | Run EXPLAIN on current query
 Tab / Shift+Tab | Switch tab
-Esc | Close editor
+Esc / q | Close editor
 y | Copy to clipboard
 j / k / ↓ / ↑ / Ctrl+N / Ctrl+P | Scroll plan text
 r | Run quick check
@@ -532,13 +553,14 @@ r | Run quick check
 Esc | Close
 # Some(SQLite) Ide 2
 [Open / Switch]
-T | Open Table Picker
+T / / | Open Table Picker
 s | Open SQL Editor
 c | Open Connection Selector
 D | Open SQLite Diagnostics
 O | Open Query History
 1 / 2 / 3 | Switch pane focus
-Tab / Shift+Tab | Inspector prev/next tab
+Tab / Shift+Tab / > / < | Cycle panes
+] / [ | Inspector prev/next tab
 :sql | Open SQL Editor
 :settings | Open Settings
 :palette | Open Command Palette
@@ -557,10 +579,10 @@ Y | Copy row as JSON to clipboard
 h / l / ← / → | Scroll left / right
 PageDown / PageUp / Ctrl+F / Ctrl+B | Scroll full page down / up
 g / G / Home / End | Jump to top / bottom
-Esc | Close Row Detail modal
+Esc / q | Close Row Detail modal
 E | Run EXPLAIN on current query
 Tab / Shift+Tab | Switch tab
-Esc | Close editor
+Esc / q | Close editor
 y | Copy to clipboard
 j / k / ↓ / ↑ / Ctrl+N / Ctrl+P | Scroll plan text
 r | Run quick check

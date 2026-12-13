@@ -560,7 +560,7 @@ fn truncate_display_text(value: &str, escape_controls: bool, max_width: usize) -
     let value = if escape_controls {
         value
     } else {
-        value.split('\n').next().unwrap_or(value)
+        value.lines().next().unwrap_or_default()
     };
     let budget = max_width.saturating_sub(3);
     let mut display = String::new();
@@ -1112,8 +1112,8 @@ mod tests {
             let result = calculate_ideal_widths(&headers, &rows);
 
             assert_eq!(result.len(), 1);
-            // Should be capped at MAX_COL_WIDTH (200)
-            assert_eq!(result[0], 200);
+            // The fork caps sampled cell width at 50 cells.
+            assert_eq!(result[0], 50);
         }
 
         #[test]

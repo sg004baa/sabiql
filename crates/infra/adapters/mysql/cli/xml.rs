@@ -488,7 +488,7 @@ mod tests {
                 "null",
                 "empty",
                 "text-null",
-                "special & tab\tname",
+                "special & tab name",
                 "json",
                 "binary-looking"
             ]

@@ -7,8 +7,6 @@ use crate::model::shared::input_mode::InputMode;
 use crate::model::sql_editor::modal::SqlModalStatus;
 use crate::policy::write::write_guardrails::stable_row_identity_for_preview;
 use crate::update::action::{Action, ExternalEditorTarget, ListMotion, ListTarget, ModalKind};
-#[cfg(test)]
-use crate::update::action::{CursorMove, InputTarget};
 
 pub(super) fn reduce(state: &mut AppState, action: &Action, _now: Instant) -> Option<Vec<Effect>> {
     if let Some(effects) = super::connection::file_picker::reduce(state, action) {
@@ -145,6 +143,7 @@ mod tests {
         QueryResult, QuerySource, QueryValue, Table, TableKindInfo, TableStorageAttributes,
     };
     use crate::ports::inbound::{Key, KeyCombo};
+    use crate::update::action::{CursorMove, InputTarget};
     use crate::update::input::keymap::{KeyContext, key_action};
 
     #[test]
