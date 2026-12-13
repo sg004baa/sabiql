@@ -1,10 +1,8 @@
-use std::io::{self, Stdout, stdout};
-
 use color_eyre::eyre::{Result, eyre};
 use crossterm::cursor::SetCursorStyle;
 use crossterm::event::{
     DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
-    Event as CrosstermEvent, EventStream, KeyEventKind,
+    Event as CrosstermEvent, EventStream, KeyEvent, KeyEventKind,
 };
 use crossterm::execute;
 use crossterm::terminal::{
@@ -13,6 +11,7 @@ use crossterm::terminal::{
 use futures::{FutureExt, StreamExt};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
+use std::io::{self, Stdout, stdout};
 use tokio::sync::mpsc::error::TryRecvError;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::task::JoinHandle;
@@ -72,10 +71,19 @@ pub struct TuiRunner {
     task: Option<JoinHandle<()>>,
     cancellation_token: CancellationToken,
     terminal_state: TerminalState,
+    mouse_capture: bool,
 }
 
 impl TuiRunner {
     pub fn new() -> Result<Self> {
+        Self::new_with_mouse_capture(true)
+    }
+
+    pub fn new_without_mouse_capture() -> Result<Self> {
+        Self::new_with_mouse_capture(false)
+    }
+
+    fn new_with_mouse_capture(mouse_capture: bool) -> Result<Self> {
         let terminal = Terminal::new(CrosstermBackend::new(stdout()))?;
         let (event_tx, event_rx) = mpsc::unbounded_channel();
         let cancellation_token = CancellationToken::new();
@@ -87,22 +95,27 @@ impl TuiRunner {
             task: None,
             cancellation_token,
             terminal_state: TerminalState::default(),
+            mouse_capture,
         })
     }
 
     pub fn enter(&mut self) -> Result<()> {
-        enter_terminal_modes(&mut self.terminal_state, |mode| match mode {
-            TerminalMode::Raw => enable_raw_mode().map_err(Into::into),
-            TerminalMode::AlternateScreen => {
-                execute!(stdout(), EnterAlternateScreen).map_err(Into::into)
-            }
-            TerminalMode::MouseCapture => {
-                execute!(stdout(), EnableMouseCapture).map_err(Into::into)
-            }
-            TerminalMode::BracketedPaste => {
-                execute!(stdout(), EnableBracketedPaste).map_err(Into::into)
-            }
-        })?;
+        enter_terminal_modes(
+            &mut self.terminal_state,
+            self.mouse_capture,
+            |mode| match mode {
+                TerminalMode::Raw => enable_raw_mode().map_err(Into::into),
+                TerminalMode::AlternateScreen => {
+                    execute!(stdout(), EnterAlternateScreen).map_err(Into::into)
+                }
+                TerminalMode::MouseCapture => {
+                    execute!(stdout(), EnableMouseCapture).map_err(Into::into)
+                }
+                TerminalMode::BracketedPaste => {
+                    execute!(stdout(), EnableBracketedPaste).map_err(Into::into)
+                }
+            },
+        )?;
         self.start_event_loop();
         Ok(())
     }
@@ -154,10 +167,15 @@ impl TuiRunner {
                     }
                 };
                 let event = match crossterm_event {
-                    CrosstermEvent::Key(key)
-                        if key.kind == KeyEventKind::Press || key.kind == KeyEventKind::Repeat =>
-                    {
-                        InputEvent::Key(super::event::key_translator::translate(key))
+                    CrosstermEvent::Key(key) => match translate_key_event(key) {
+                        Some(event) => event,
+                        None => continue,
+                    },
+                    CrosstermEvent::Mouse(mouse) => {
+                        match super::event::mouse_translator::translate(mouse) {
+                            Some(input) => InputEvent::Mouse(input),
+                            None => continue,
+                        }
                     }
                     CrosstermEvent::Resize(x, y) => InputEvent::Resize(x, y),
                     CrosstermEvent::Paste(text) => InputEvent::Paste(text),
@@ -256,7 +274,11 @@ where
     first_error.map_or(Ok(()), Err)
 }
 
-fn enter_terminal_modes<F>(state: &mut TerminalState, mut enter: F) -> Result<()>
+fn enter_terminal_modes<F>(
+    state: &mut TerminalState,
+    mouse_capture: bool,
+    mut enter: F,
+) -> Result<()>
 where
     F: FnMut(TerminalMode) -> Result<()>,
 {
@@ -266,6 +288,9 @@ where
         TerminalMode::MouseCapture,
         TerminalMode::BracketedPaste,
     ] {
+        if mode == TerminalMode::MouseCapture && !mouse_capture {
+            continue;
+        }
         state.enable(mode);
         enter(mode)?;
     }
@@ -280,6 +305,15 @@ fn receive_event(event: Option<TerminalEvent>) -> Result<InputEvent> {
     }
 }
 
+fn translate_key_event(key: KeyEvent) -> Option<InputEvent> {
+    let combo = super::event::key_translator::translate(key);
+    match key.kind {
+        KeyEventKind::Press => Some(InputEvent::Key(combo)),
+        KeyEventKind::Repeat => Some(InputEvent::KeyRepeat(combo)),
+        KeyEventKind::Release => None,
+    }
+}
+
 fn event_stream_ended() -> io::Error {
     io::Error::new(io::ErrorKind::UnexpectedEof, "terminal event stream ended")
 }
@@ -289,6 +323,24 @@ mod tests {
     use std::collections::VecDeque;
 
     use super::*;
+
+    #[test]
+    fn key_event_kind_is_preserved_for_confirmation() {
+        use crate::input::{Key, KeyCombo};
+        use crossterm::event::{KeyCode, KeyModifiers};
+
+        let event = |kind| KeyEvent::new_with_kind(KeyCode::Char('y'), KeyModifiers::NONE, kind);
+        let combo = KeyCombo::plain(Key::Char('y'));
+        assert_eq!(
+            translate_key_event(event(KeyEventKind::Press)),
+            Some(InputEvent::Key(combo))
+        );
+        assert_eq!(
+            translate_key_event(event(KeyEventKind::Repeat)),
+            Some(InputEvent::KeyRepeat(combo))
+        );
+        assert_eq!(translate_key_event(event(KeyEventKind::Release)), None);
+    }
 
     #[test]
     fn restores_enabled_modes_in_reverse_order() {
@@ -359,7 +411,7 @@ mod tests {
             let mut state = TerminalState::default();
             let mut entered = Vec::new();
 
-            let error = enter_terminal_modes(&mut state, |mode| {
+            let error = enter_terminal_modes(&mut state, true, |mode| {
                 entered.push(mode);
                 if mode == failed_mode {
                     Err(eyre!("terminal enter failed"))

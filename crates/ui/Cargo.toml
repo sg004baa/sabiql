@@ -14,12 +14,12 @@ path = "lib.rs"
 test-support = ["sabiql-app/test-support"]
 
 [dependencies]
-sabiql-tui-kit.workspace = true
 crossterm.workspace = true
-ratatui.workspace = true
+ratatui = { workspace = true, features = ["unstable-rendered-line-info"] }
 unicode-casefold.workspace = true
 unicode-segmentation.workspace = true
 unicode-width.workspace = true
+sabiql-tui-kit.workspace = true
 sabiql-app.workspace = true
 sabiql-domain.workspace = true
 

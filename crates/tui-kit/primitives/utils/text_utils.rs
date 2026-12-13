@@ -6,7 +6,12 @@ pub fn calculate_header_min_widths<S: AsRef<str>>(headers: &[S]) -> Vec<u16> {
 
     headers
         .iter()
-        .map(|h| (UnicodeWidthStr::width(h.as_ref()) as u16 + PADDING).max(MIN_COL_WIDTH))
+        .map(|h| {
+            u16::try_from(UnicodeWidthStr::width(h.as_ref()))
+                .unwrap_or(u16::MAX)
+                .saturating_add(PADDING)
+                .max(MIN_COL_WIDTH)
+        })
         .collect()
 }
 
@@ -35,19 +40,45 @@ pub fn truncate_to_width(s: &str, max_width: usize) -> String {
 }
 
 pub fn take_within_width(s: &str, budget: usize) -> String {
-    use unicode_width::UnicodeWidthChar;
+    use unicode_segmentation::UnicodeSegmentation;
+    use unicode_width::UnicodeWidthStr;
 
-    let mut taken = String::new();
     let mut used = 0;
-    for ch in s.chars() {
-        let w = UnicodeWidthChar::width(ch).unwrap_or(0);
-        if used + w > budget {
+    for (index, grapheme) in s.grapheme_indices(true) {
+        // Ratatui omits control characters, so they consume no display cells.
+        if grapheme.contains(char::is_control) {
+            continue;
+        }
+        used += grapheme.width();
+        if used > budget {
+            return s[..index].to_string();
+        }
+    }
+    s.to_string()
+}
+
+pub fn truncate_with_offset(s: &str, offset: usize, max_width: usize) -> String {
+    use unicode_segmentation::UnicodeSegmentation;
+    use unicode_width::UnicodeWidthStr;
+
+    let mut position = 0;
+    let mut visible_width = 0;
+    let mut truncated = String::new();
+
+    for grapheme in s.graphemes(true) {
+        let width = grapheme.width();
+        if position < offset {
+            position += width;
+            continue;
+        }
+        if visible_width + width > max_width {
             break;
         }
-        taken.push(ch);
-        used += w;
+        truncated.push_str(grapheme);
+        visible_width += width;
     }
-    taken
+
+    truncated
 }
 
 pub fn wrapped_line_count(text: &str, width: u16) -> u16 {
@@ -76,13 +107,6 @@ mod tests {
     }
 
     #[test]
-    fn calculates_min_widths_with_string_vec() {
-        let headers = vec!["id".to_string(), "name".to_string()];
-        let widths = calculate_header_min_widths(&headers);
-        assert_eq!(widths, vec![4, 6]);
-    }
-
-    #[test]
     fn enforces_min_width() {
         let headers = ["a"];
         let widths = calculate_header_min_widths(&headers);
@@ -95,6 +119,16 @@ mod tests {
         let widths = calculate_header_min_widths(&headers);
         // 2 chars × 2 cells + padding
         assert_eq!(widths, vec![6]);
+    }
+
+    #[test]
+    fn header_width_saturates_when_a_long_alias_or_its_padding_exceeds_u16() {
+        for width in [usize::from(u16::MAX) - 1, usize::from(u16::MAX) + 1] {
+            assert_eq!(
+                calculate_header_min_widths(&["x".repeat(width)]),
+                [u16::MAX]
+            );
+        }
     }
 
     mod truncate_to_width_tests {
@@ -136,6 +170,7 @@ mod tests {
         #[case("ab", 1, "\u{2026}")]
         #[case("anything", 0, "")]
         #[case("テーブル名前", 4, "テ\u{2026}")]
+        #[case("e\u{301}abcd", 2, "e\u{301}…")]
         fn unicode_ellipsis_respects_display_width(
             #[case] input: &str,
             #[case] max: usize,

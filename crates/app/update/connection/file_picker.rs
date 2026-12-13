@@ -30,31 +30,11 @@ pub(in crate::update) fn reduce(state: &mut AppState, action: &Action) -> Option
             }])
         }
 
-        Action::TextInput {
+        Action::Paste {
             target: InputTarget::FilePickerFilter,
-            ch,
+            text,
         } => {
-            state.file_picker.insert_filter_char(*ch);
-            Some(vec![])
-        }
-
-        Action::Paste(text) if state.modal.active_mode() == InputMode::FilePicker => {
             state.file_picker.insert_filter_str(text);
-            Some(vec![])
-        }
-
-        Action::TextBackspace {
-            target: InputTarget::FilePickerFilter,
-        } => {
-            state.file_picker.backspace_filter();
-            Some(vec![])
-        }
-
-        Action::TextMoveCursor {
-            target: InputTarget::FilePickerFilter,
-            direction,
-        } => {
-            state.file_picker.move_filter_cursor(*direction);
             Some(vec![])
         }
 
@@ -116,6 +96,7 @@ fn set_database_field(state: &mut AppState, value: &str) {
 mod tests {
     use super::*;
     use crate::model::shared::text_input::TextInputState;
+    use crate::update::reducer::route;
     use std::path::PathBuf;
 
     fn sqlite_setup_state() -> AppState {
@@ -171,20 +152,23 @@ mod tests {
     fn filter_keystroke_does_not_emit_walk() {
         let mut state = sqlite_setup_state();
         dispatch(&mut state, &Action::OpenFilePicker);
+        let generation = state.file_picker.generation();
 
-        let effects = dispatch(
+        let effects = route(
             &mut state,
-            &Action::TextInput {
+            Action::TextInput {
                 target: InputTarget::FilePickerFilter,
                 ch: 'a',
             },
-        )
-        .unwrap();
+            std::time::Instant::now(),
+        );
 
         assert!(
             effects.is_empty(),
             "filtering reuses the eager walk's cache"
         );
+        assert_eq!(state.file_picker.picker().filter_input().content(), "a");
+        assert_eq!(state.file_picker.generation(), generation);
     }
 
     #[test]

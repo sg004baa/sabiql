@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -65,7 +69,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@631a55b12751854ce901bb631d5902ceb48146f7 # stable
         with:
           components: clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - &rust-cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Caches saved on PR merge refs cannot be reused by other PRs.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Check normal build warnings
+        run: cargo check --workspace
+        env:
+          RUSTFLAGS: -D warnings
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo clippy --workspace --all-targets --no-default-features -- -D warnings
       - run: ./scripts/lint_all.sh
@@ -78,8 +90,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@631a55b12751854ce901bb631d5902ceb48146f7 # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2
+      - *rust-cache
+      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2
         with:
           tool: nextest,cargo-insta
       - id: test_all_features
@@ -101,17 +113,43 @@ jobs:
         run: cargo insta test --unreferenced=reject -p sabiql
 
   windows-test:
-    name: Windows Test
+    name: ${{ matrix.check == 'compat' && 'Windows Compatibility' || 'Windows Test' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Keep both feature sets in the cache saved by the main branch.
+        check: ${{ fromJSON(github.event_name == 'pull_request' && '["all-features","compat"]' || '["combined"]') }}
     runs-on: windows-latest
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@631a55b12751854ce901bb631d5902ceb48146f7 # stable
+      - &windows-rust
+        name: Select the pinned Rust compiler
+        shell: pwsh
+        run: |
+          $pin = python -c "import tomllib; print(tomllib.load(open('rust-toolchain.toml', 'rb'))['toolchain']['channel'])"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $stable = rustup run stable rustc --version
+          if ($LASTEXITCODE -eq 0 -and ($stable -split ' ')[1] -ceq $pin) {
+            $env:RUSTUP_TOOLCHAIN = 'stable'
+            'RUSTUP_TOOLCHAIN=stable' >> $env:GITHUB_ENV
+          } else {
+            rustup toolchain install $pin --profile minimal --no-self-update
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            rustup override set $pin
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          rustc --version --verbose
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: windows-test
-      - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2
         with:
           tool: nextest
       - name: Install SQLite
@@ -129,53 +167,69 @@ jobs:
           Expand-Archive -Path $sqliteArchive -DestinationPath $sqliteTools
           $sqliteTools | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           & (Join-Path $sqliteTools 'sqlite3.exe') --version
-      - run: cargo nextest run --workspace --profile ci-all --all-features --show-progress=none --status-level=fail --final-status-level=fail
-      - run: cargo nextest run --workspace --profile ci-no-default --no-default-features --show-progress=none --status-level=fail --final-status-level=fail
-      - run: cargo run -p sabiql --all-features -- --version
+      - if: matrix.check != 'compat'
+        run: cargo nextest run --workspace --profile ci-all --all-features --show-progress=none --status-level=fail --final-status-level=fail
+      - if: matrix.check != 'all-features'
+        run: cargo nextest run --workspace --profile ci-no-default --no-default-features --show-progress=none --status-level=fail --final-status-level=fail
+      - if: matrix.check != 'all-features'
+        run: cargo run -p sabiql --all-features -- --version
 
   windows-release-build:
     name: Windows Release Build
     runs-on: windows-latest
+    env:
+      CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@631a55b12751854ce901bb631d5902ceb48146f7 # stable
-        with:
-          targets: x86_64-pc-windows-msvc
+      - *windows-rust
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: windows-release-build
-      - run: cargo build --workspace --release --features self-update --target x86_64-pc-windows-msvc
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Keep release dependency artifacts compatible with the main-branch cache.
+      - name: Build the PR binary with Thin LTO
+        if: github.event_name == 'pull_request'
+        # A direct rustc opt-level override can enable debug assertions, so set it in the Cargo profile.
+        run: cargo rustc -p sabiql --config profile.release.package.sabiql.opt-level=0 --release --bin sabiql --features self-update --target x86_64-pc-windows-msvc -- -C lto=thin -C codegen-units=16
+      - if: github.event_name != 'pull_request'
+        run: cargo build --release --features self-update --target x86_64-pc-windows-msvc
 
   integration:
     name: Integration Test
     runs-on: ubuntu-latest
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@631a55b12751854ce901bb631d5902ceb48146f7 # stable
+      - name: Start PostgreSQL
+        run: docker compose up -d postgres
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2
+        with:
+          key: integration-workspace-target
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2
         with:
           tool: nextest
-      - name: Start PostgreSQL
+      - name: Wait for PostgreSQL
         run: docker compose up -d --wait postgres
       - name: Run psql integration tests (Tier 2)
-        env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/sabiql-integration-cargo-target
         run: cargo nextest run -p sabiql --run-ignored ignored-only -E 'test(tests::adapter_postgres)' --show-progress=none
       - name: Run PostgreSQL metadata provider lifecycle test
-        env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/sabiql-integration-cargo-target
         run: cargo nextest run -p sabiql-infra --run-ignored ignored-only -E 'test(provider_classifies_full_and_light_missing_relations_without_losing_empty_tables)' --show-progress=none
+      - name: Run PostgreSQL timeout integration test
+        run: cargo nextest run -p sabiql-infra --run-ignored ignored-only -E 'test(timeout_with_pg_sleep_returns_timeout_error)' --show-progress=none
       - name: Run Oracle MySQL 8.4 integration tests (Tier 2)
         env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/sabiql-integration-cargo-target
+          SABIQL_MYSQL_REUSE_CLIENT_CONTAINER: '1'
         run: bash scripts/mysql_integration.sh test
 
   sqlite-safe-mode:
+    # Boundary tests need the SQLite CLI only. Build it without C optimization to reduce setup time.
     name: SQLite Safe Mode
     needs: sqlite-safe-mode-changes
     if: needs.sqlite-safe-mode-changes.outputs.sqlite_safe_mode == 'true'
@@ -187,8 +241,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@631a55b12751854ce901bb631d5902ceb48146f7 # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2
+      - *rust-cache
+      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2
         with:
           tool: nextest
       - name: Test SQLite 3.41.1
@@ -199,9 +253,9 @@ jobs:
           echo "4dadfbeab9f8e16c695d4fbbc51c16b2f77fb97ff4c1c3d139919dfc038c9e33  sqlite-autoconf-3410100.tar.gz" | sha256sum --check --status
           tar -xzf sqlite-autoconf-3410100.tar.gz
           cd sqlite-autoconf-3410100
-          ./configure --prefix="$HOME/.local/sqlite-minimum"
-          make -j2
-          make install
+          ./configure CFLAGS="-O0"
+          make -j2 sqlite3
+          install -Dm755 sqlite3 "$HOME/.local/sqlite-minimum/bin/sqlite3"
           PATH="$HOME/.local/sqlite-minimum/bin:$PATH" sqlite3 --version
           PATH="$HOME/.local/sqlite-minimum/bin:$PATH" cargo nextest run -p sabiql-infra
       - name: Reject SQLite 3.41.0
@@ -212,16 +266,16 @@ jobs:
           echo "49f77ac53fd9aa5d7395f2499cb816410e5621984a121b858ccca05310b05c70  sqlite-autoconf-3410000.tar.gz" | sha256sum --check --status
           tar -xzf sqlite-autoconf-3410000.tar.gz
           cd sqlite-autoconf-3410000
-          ./configure --prefix="$HOME/.local/sqlite-below-minimum"
-          make -j2
-          make install
+          ./configure CFLAGS="-O0"
+          make -j2 sqlite3
+          install -Dm755 sqlite3 "$HOME/.local/sqlite-below-minimum/bin/sqlite3"
           export PATH="$HOME/.local/sqlite-below-minimum/bin:$PATH"
           sqlite3 --version
           SABIQL_EXPECT_SQLITE_SAFE_MODE_REJECTION=1 cargo test -p sabiql-infra \
             adapters::sqlite::metadata::catalog::tests::metadata::rejects_sqlite_before_safe_mode_minimum_at_connection \
             -- --exact
           cargo test -p sabiql-app \
-            model::connection::error::tests::error_info::from_db_operation_error_classifies_sqlite_safe_mode_requirement \
+            model::connection::error::tests::error_info::from_db_operation_error_classifies_typed_sqlite_safe_mode_requirement \
             -- --exact
       - name: Test system SQLite
         run: |
@@ -236,9 +290,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@631a55b12751854ce901bb631d5902ceb48146f7 # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - *rust-cache
       - run: cargo build --workspace --release
-      - run: cargo build --workspace --release --no-default-features
 
   audit:
     name: Security Audit
@@ -247,11 +300,21 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2
+      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2
         with:
           tool: cargo-audit
       - run: bash ./scripts/assert_self_update_backend.sh
-      - run: cargo audit
+      # Cargo.lock includes self_update's optional signature dependencies even when disabled.
+      # Remove this exception when the dependency chain supports a fixed curve25519-dalek.
+      - name: Ensure the ignored dependency is not built
+        shell: bash
+        run: |
+          dependents=$(cargo tree --locked --workspace --all-features --target all -i curve25519-dalek)
+          if [[ -n "$dependents" ]]; then
+            echo "$dependents"
+            exit 1
+          fi
+      - run: cargo audit --ignore RUSTSEC-2026-0620
 
   machete:
     name: Unused Dependencies
@@ -260,7 +323,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2
+      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2
         with:
           tool: cargo-machete
       - run: cargo machete

@@ -20,15 +20,16 @@ use crate::theme::ThemePalette;
 
 const MIN_INNER: u16 = 6;
 
-pub struct FilePicker;
+pub(crate) struct FilePicker;
 
-pub struct FilePickerRenderMetrics {
-    pub pane_height: u16,
-    pub filter_visible_width: usize,
+pub(crate) struct FilePickerRenderMetrics {
+    pub(crate) pane_height: u16,
+    pub(crate) filter_visible_width: usize,
+    pub(crate) filtered_item_count: usize,
 }
 
 impl FilePicker {
-    pub fn render(
+    pub(crate) fn render(
         frame: &mut Frame,
         state: &AppState,
         theme: &ThemePalette,
@@ -99,6 +100,7 @@ impl FilePicker {
             return FilePickerRenderMetrics {
                 pane_height: list_area.height,
                 filter_visible_width: visible_width,
+                filtered_item_count: count,
             };
         }
 
@@ -121,6 +123,7 @@ impl FilePicker {
         FilePickerRenderMetrics {
             pane_height: list_area.height,
             filter_visible_width: visible_width,
+            filtered_item_count: count,
         }
     }
 

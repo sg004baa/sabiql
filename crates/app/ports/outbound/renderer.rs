@@ -1,7 +1,6 @@
 use std::time::Instant;
 
 use crate::model::app_state::AppState;
-use crate::services::AppServices;
 
 pub use crate::model::shared::render_output::{CellDetailViewport, RenderOutput};
 
@@ -12,16 +11,7 @@ pub struct RenderError(#[from] std::io::Error);
 pub type RenderResult<T> = Result<T, RenderError>;
 
 pub trait Renderer {
-    fn suspend(&mut self) -> RenderResult<()> {
-        Ok(())
-    }
-    fn resume(&mut self) -> RenderResult<()> {
-        Ok(())
-    }
-    fn draw(
-        &mut self,
-        state: &AppState,
-        services: &AppServices,
-        now: Instant,
-    ) -> RenderResult<RenderOutput>;
+    fn draw(&mut self, state: &AppState, now: Instant) -> RenderResult<RenderOutput>;
+    fn suspend(&mut self) -> RenderResult<()>;
+    fn resume(&mut self) -> RenderResult<()>;
 }

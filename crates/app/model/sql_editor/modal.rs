@@ -1,15 +1,25 @@
+use std::cell::RefCell;
+use std::sync::Arc;
 use std::time::Instant;
 
-use crate::domain::{CommandTag, DatabaseDiagnostic};
+use crate::domain::connection::ConnectionEndpoint;
+use crate::domain::{CommandTag, DatabaseDiagnostic, DatabaseType};
 use crate::model::shared::multi_line_input::MultiLineInputState;
-use crate::model::shared::text_input::TextInputState;
-use crate::policy::write::sql_risk::AcknowledgeReason;
-use crate::policy::write::write_guardrails::AdhocRiskDecision;
+use crate::policy::sql::lexer::{SqlLexer, SqlSyntaxToken};
+use crate::policy::write::sql_risk::{ConfirmationReason, StatementNotice};
 
 use super::completion::{CompletionCandidate, CompletionState};
 
-// Sized so that prompt + input + checkmark fits within the 80-col modal inner width (~62 cols).
-pub const HIGH_RISK_INPUT_VISIBLE_WIDTH: usize = 30;
+#[derive(Debug, Clone)]
+struct SqlHighlightTokenCache {
+    content_revision: u64,
+    database_type: DatabaseType,
+    tokens: Vec<SqlSyntaxToken>,
+    line_starts: Vec<usize>,
+    max_line_bytes: usize,
+    contains_control: bool,
+}
+
 pub const SQL_MODAL_HEIGHT_PERCENT: u16 = 60;
 // border top/bottom (2) + separator (1) + status row (1)
 pub const SQL_MODAL_CHROME_LINES: usize = 4;
@@ -41,31 +51,30 @@ pub struct AdhocSuccessSnapshot {
     pub mysql_diagnostics: Vec<DatabaseDiagnostic>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ConfirmationNotice {
+    pub reason: ConfirmationReason,
+    pub executes_analyze: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Confirmation {
+    pub notice: ConfirmationNotice,
+    pub statement_notices: Vec<StatementNotice>,
+    pub query: String,
+    pub editor_revision: u64,
+    pub database_generation: u64,
+    pub endpoint: Option<Arc<ConnectionEndpoint>>,
+    pub read_only: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum SqlModalStatus {
     #[default]
     Normal,
     Editing,
-    // HIGH risk confirmation requiring the user to type the target object name.
-    // When no target name can be extracted, ConfirmingRisk is used instead.
-    ConfirmingHigh {
-        decision: AdhocRiskDecision,
-        input: TextInputState,
-        target_name: String,
-    },
-    ConfirmingAnalyzeHigh {
-        query: String,
-        input: TextInputState,
-        target_name: String,
-    },
-    ConfirmingRisk {
-        reason: AcknowledgeReason,
-        label: String,
-    },
-    ConfirmingAnalyzeRisk {
-        query: String,
-        reason: AcknowledgeReason,
-    },
+    Confirming(Confirmation),
+    ConfirmingAnalyze(Confirmation),
     Running,
     Success(AdhocSuccessSnapshot),
     Error(String),
@@ -78,13 +87,68 @@ pub struct SqlModalContext {
     pub(crate) completion: CompletionState,
     pub(crate) completion_debounce: Option<Instant>,
     active_tab: SqlModalTab,
+    highlight_tokens: RefCell<Option<SqlHighlightTokenCache>>,
 }
 
 impl SqlModalContext {
+    pub fn confirmation_reason(&self) -> ConfirmationReason {
+        self.confirmation_notice().reason
+    }
+
+    pub fn confirmation_executes_analyze(&self) -> bool {
+        self.confirmation_notice().executes_analyze
+    }
+
+    fn confirmation_notice(&self) -> ConfirmationNotice {
+        match &self.status {
+            SqlModalStatus::Confirming(confirmation)
+            | SqlModalStatus::ConfirmingAnalyze(confirmation) => confirmation.notice,
+            _ => ConfirmationNotice::default(),
+        }
+    }
+
     pub fn editor(&self) -> &MultiLineInputState {
         &self.editor
     }
 
+    pub fn with_highlight_tokens<R>(
+        &self,
+        database_type: DatabaseType,
+        render: impl FnOnce(&[SqlSyntaxToken], &[usize], usize, bool) -> R,
+    ) -> R {
+        let content_revision = self.editor.content_revision();
+        let mut cache = self.highlight_tokens.borrow_mut();
+        if cache.as_ref().is_none_or(|cached| {
+            cached.content_revision != content_revision || cached.database_type != database_type
+        }) {
+            let content = self.editor.content();
+            let tokens = SqlLexer::new(database_type).tokenize_for_highlighting(content);
+            let mut line_starts = vec![0];
+            for (byte, _) in content.match_indices('\n') {
+                line_starts.push(byte + 1);
+            }
+            *cache = Some(SqlHighlightTokenCache {
+                content_revision,
+                database_type,
+                tokens,
+                line_starts,
+                max_line_bytes: content.split('\n').map(str::len).max().unwrap_or(0),
+                contains_control: content.chars().any(|ch| ch != '\n' && ch.is_control()),
+            });
+        }
+
+        let cached = cache
+            .as_ref()
+            .expect("SQL highlight cache should be populated");
+        render(
+            &cached.tokens,
+            &cached.line_starts,
+            cached.max_line_bytes,
+            cached.contains_control,
+        )
+    }
+
+    #[cfg(feature = "test-support")]
     pub fn editor_mut_for_input(&mut self) -> &mut MultiLineInputState {
         &mut self.editor
     }
@@ -104,43 +168,20 @@ impl SqlModalContext {
         self.status = SqlModalStatus::Success(snapshot);
     }
 
-    pub fn begin_confirming_high(&mut self, decision: AdhocRiskDecision, target_name: String) {
-        self.status = SqlModalStatus::ConfirmingHigh {
-            decision,
-            input: TextInputState::default(),
-            target_name,
+    pub fn begin_confirmation(&mut self, confirmation: Confirmation, analyze: bool) {
+        self.status = if analyze {
+            self.active_tab = SqlModalTab::Plan;
+            SqlModalStatus::ConfirmingAnalyze(confirmation)
+        } else {
+            SqlModalStatus::Confirming(confirmation)
         };
-        self.dismiss_completion();
-    }
-
-    pub fn begin_confirming_analyze_high(&mut self, query: String, target_name: String) {
-        self.status = SqlModalStatus::ConfirmingAnalyzeHigh {
-            query,
-            input: TextInputState::default(),
-            target_name,
-        };
-        self.active_tab = SqlModalTab::Plan;
-        self.dismiss_completion();
-    }
-
-    pub fn begin_confirming_risk(&mut self, reason: AcknowledgeReason, label: String) {
-        self.status = SqlModalStatus::ConfirmingRisk { reason, label };
-        self.dismiss_completion();
-    }
-
-    pub fn begin_confirming_analyze_risk(&mut self, query: String, reason: AcknowledgeReason) {
-        self.status = SqlModalStatus::ConfirmingAnalyzeRisk { query, reason };
-        self.active_tab = SqlModalTab::Plan;
         self.dismiss_completion();
     }
 
     pub fn cancel_confirmation(&mut self) {
         if matches!(
             self.status,
-            SqlModalStatus::ConfirmingHigh { .. }
-                | SqlModalStatus::ConfirmingAnalyzeHigh { .. }
-                | SqlModalStatus::ConfirmingRisk { .. }
-                | SqlModalStatus::ConfirmingAnalyzeRisk { .. }
+            SqlModalStatus::Confirming(_) | SqlModalStatus::ConfirmingAnalyze(_)
         ) {
             self.status = SqlModalStatus::Normal;
         }
@@ -288,28 +329,14 @@ impl SqlModalContext {
         self.editor.update_scroll(visible_rows);
         self.dismiss_completion();
     }
-
-    pub fn confirming_high_input_mut(&mut self) -> Option<&mut TextInputState> {
-        if let SqlModalStatus::ConfirmingHigh { ref mut input, .. } = self.status {
-            Some(input)
-        } else {
-            None
-        }
-    }
-
-    pub fn confirming_analyze_high_input_mut(&mut self) -> Option<&mut TextInputState> {
-        if let SqlModalStatus::ConfirmingAnalyzeHigh { ref mut input, .. } = self.status {
-            Some(input)
-        } else {
-            None
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::shared::cursor::CursorMove;
     use crate::model::sql_editor::completion::{CompletionCandidate, CompletionKind};
+    use crate::policy::sql::lexer::SqlSyntaxTokenKind;
 
     fn candidate(text: &str) -> CompletionCandidate {
         CompletionCandidate {
@@ -319,143 +346,76 @@ mod tests {
         }
     }
 
-    impl SqlModalContext {
-        #[doc(hidden)]
-        pub(crate) fn clear_content(&mut self) {
-            self.editor.clear();
-            self.reset_completion();
-        }
-    }
+    #[test]
+    fn highlight_tokens_reuse_cursor_moves_and_refresh_after_content_or_dialect_changes() {
+        let mut ctx = SqlModalContext::default();
+        ctx.editor.set_content("SELECT 1 # note".to_string());
 
-    mod lifecycle {
-        use super::*;
+        let postgres_ptr =
+            ctx.with_highlight_tokens(DatabaseType::PostgreSQL, |tokens, _, _, _| tokens.as_ptr());
+        ctx.editor.move_cursor(CursorMove::Left);
+        let moved_ptr =
+            ctx.with_highlight_tokens(DatabaseType::PostgreSQL, |tokens, _, _, _| tokens.as_ptr());
+        assert_eq!(postgres_ptr, moved_ptr);
 
-        #[test]
-        fn default_creates_empty_context() {
-            let ctx = SqlModalContext::default();
+        let mysql_tokens = ctx.with_highlight_tokens(DatabaseType::MySQL, |tokens, _, _, _| {
+            tokens
+                .iter()
+                .find(|token| token.start_byte == 9)
+                .expect("hash token should be present")
+                .kind
+        });
+        assert_eq!(mysql_tokens, SqlSyntaxTokenKind::Comment);
 
-            assert!(ctx.editor.content().is_empty());
-            assert_eq!(ctx.editor.cursor(), 0);
-            assert_eq!(ctx.status, SqlModalStatus::Normal);
-            assert!(!ctx.completion.visible);
-        }
-
-        #[test]
-        fn clear_content_resets_editor_state() {
-            let mut ctx = SqlModalContext::default();
-            ctx.editor.set_content("SELECT * FROM users".to_string());
-            ctx.completion.visible = true;
-            ctx.completion.candidates.push(CompletionCandidate {
-                text: "test".to_string(),
-                kind: CompletionKind::Table,
-                score: 100,
-            });
-
-            ctx.clear_content();
-
-            assert!(ctx.editor.content().is_empty());
-            assert_eq!(ctx.editor.cursor(), 0);
-            assert!(!ctx.completion.visible);
-            assert!(ctx.completion.candidates.is_empty());
-        }
+        ctx.editor.set_cursor(ctx.editor.char_count());
+        ctx.editor.insert_char('x');
+        let comment_range = ctx.with_highlight_tokens(DatabaseType::MySQL, |tokens, _, _, _| {
+            let token = tokens
+                .iter()
+                .find(|token| token.start_byte == 9)
+                .expect("updated hash comment should be present");
+            (token.start_byte, token.end_byte)
+        });
+        assert_eq!(
+            &ctx.editor.content()[comment_range.0..comment_range.1],
+            "# notex"
+        );
     }
 
     mod confirmation {
         use super::*;
-        use crate::policy::write::write_guardrails::RiskLevel;
 
-        #[test]
-        fn high_status_keeps_target_name() {
-            let status = SqlModalStatus::ConfirmingHigh {
-                decision: AdhocRiskDecision {
-                    risk_level: RiskLevel::High,
-                    label: "DROP",
-                },
-                input: TextInputState::default(),
-                target_name: "users".to_string(),
-            };
-
-            assert!(matches!(
-                status,
-                SqlModalStatus::ConfirmingHigh { ref target_name, .. } if target_name == "users"
-            ));
+        fn confirmation() -> Confirmation {
+            Confirmation {
+                statement_notices: Vec::new(),
+                notice: ConfirmationNotice::default(),
+                query: "DELETE FROM users".into(),
+                editor_revision: 0,
+                database_generation: 0,
+                endpoint: None,
+                read_only: false,
+            }
         }
 
         #[test]
-        fn cancel_only_resets_confirmation_status() {
+        fn cancellation_only_resets_confirmation() {
             let mut ctx = SqlModalContext::default();
-            ctx.cancel_confirmation();
-            assert_eq!(ctx.status, SqlModalStatus::Normal);
-
             ctx.begin_adhoc_running();
             ctx.cancel_confirmation();
             assert_eq!(ctx.status, SqlModalStatus::Running);
-
-            ctx.begin_confirming_high(
-                AdhocRiskDecision {
-                    risk_level: RiskLevel::High,
-                    label: "DROP",
-                },
-                "users".to_string(),
-            );
+            ctx.begin_confirmation(confirmation(), false);
             ctx.cancel_confirmation();
             assert_eq!(ctx.status, SqlModalStatus::Normal);
         }
 
         #[test]
-        fn begin_confirming_risk_sets_status_and_dismisses_completion() {
+        fn analyze_confirmation_switches_to_plan_and_dismisses_completion() {
             let mut ctx = SqlModalContext::default();
             ctx.completion.visible = true;
-
-            ctx.begin_confirming_risk(AcknowledgeReason::UnknownRisk, "DO".to_string());
-
-            assert!(matches!(
-                ctx.status,
-                SqlModalStatus::ConfirmingRisk {
-                    reason: AcknowledgeReason::UnknownRisk,
-                    ref label,
-                } if label == "DO"
-            ));
-            assert!(!ctx.completion.visible);
-        }
-
-        #[test]
-        fn begin_confirming_analyze_risk_switches_to_plan_tab() {
-            let mut ctx = SqlModalContext::default();
-
-            ctx.begin_confirming_analyze_risk(
-                "MERGE INTO t USING s ON t.id = s.id".to_string(),
-                AcknowledgeReason::UnknownRisk,
-            );
-
-            assert!(matches!(
-                ctx.status,
-                SqlModalStatus::ConfirmingAnalyzeRisk { .. }
-            ));
+            ctx.begin_confirmation(confirmation(), true);
+            assert!(matches!(ctx.status, SqlModalStatus::ConfirmingAnalyze(_)));
             assert_eq!(ctx.active_tab, SqlModalTab::Plan);
-        }
-
-        #[test]
-        fn cancel_resets_risk_confirmation_to_normal() {
-            let mut ctx = SqlModalContext::default();
-            ctx.begin_confirming_risk(AcknowledgeReason::TargetNameUnavailable, "DROP".to_string());
-
-            ctx.cancel_confirmation();
-
-            assert_eq!(ctx.status, SqlModalStatus::Normal);
-        }
-
-        #[test]
-        fn cancel_resets_analyze_risk_confirmation_to_normal() {
-            let mut ctx = SqlModalContext::default();
-            ctx.begin_confirming_analyze_risk(
-                "GRANT SELECT ON users TO role1".to_string(),
-                AcknowledgeReason::UnknownRisk,
-            );
-
-            ctx.cancel_confirmation();
-
-            assert_eq!(ctx.status, SqlModalStatus::Normal);
+            assert!(!ctx.completion.visible);
         }
     }
 

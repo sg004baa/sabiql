@@ -2,11 +2,11 @@
 source: crates/sabiql/src/tests/render_snapshots/overlays.rs
 expression: output
 ---
-test_project ▸ test_db ▸ -                                                                                                            connected | localhost:5432/test
-┌ [1] Explorer ─────────────────────────┐[Info] [Cols] [Idx] [FK] [RLS] [Trig] [DDL]                                                                                 
-│> public.users                         │┌ [2] Inspector ───────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│  public.posts                         ││(select a table)                                                                                                          │
-│  public.comments                      ││                                                                                                                          │
+⌂ test_project ▸ Pg test_db ▸ -                                                                                                       connected | localhost:5432/test
+┌ [1] Explorer ─────────────────────────┐[Info]  Columns   Indexes   Foreign keys   RLS   Triggers   DDL                                                             
+│▸ ▦ public.users                       │┌ [2] Inspector ───────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│  ▦ public.posts                       ││                                                                                                                          │
+│  ▦ public.comments                    ││                                                                                                                          │
 │                                       ││                                                                                                                          │
 │                                       ││                                                                                                                          │
 │                                       ││                                                                                                                          │
@@ -15,7 +15,7 @@ test_project ▸ test_db ▸ -                                                  
 │                                       ││                                                                                                                          │
 │                                       ││                                                                                                                          │
 │                                       ││                                                                                                                          │
-│                                       ││                                                                                                                          │
+│                                       ││                                                     (select a table)                                                     │
 │                                       ││                                                                                                                          │
 │                                       ││                                                                                                                          │
 │                                       ││                                                                                                                          │
@@ -28,7 +28,7 @@ test_project ▸ test_db ▸ -                                                  
 │                                       ││        │                                                                │                                                │
 │                                       │└────────│                                                                │────────────────────────────────────────────────┘
 │                                       │┌ [3] Res│                                                                │────────────────────────────────────────────────┐
-│                                       ││(select │                                                                │                                                │
+│                                       ││        │                                                                │                                                │
 │                                       ││        │                                                                │                                                │
 │                                       ││        │                                                                │                                                │
 │                                       ││        │                                                                │                                                │
@@ -38,7 +38,7 @@ test_project ▸ test_db ▸ -                                                  
 │                                       ││                                                                                                                          │
 │                                       ││                                                                                                                          │
 │                                       ││                                                                                                                          │
-│                                       ││                                                                                                                          │
+│                                       ││                                                (select a table to preview)                                               │
 │                                       ││                                                                                                                          │
 │                                       ││                                                                                                                          │
 │                                       ││                                                                                                                          │
@@ -51,4 +51,3 @@ test_project ▸ test_db ▸ -                                                  
 │                                       ││                                                                                                                          │
 │                                       ││                                                                                                                          │
 └───────────────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
-Enter:Select  Esc:Close

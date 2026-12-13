@@ -3,115 +3,10 @@ use std::time::Instant;
 use crate::cmd::effect::Effect;
 use crate::domain::generated_sql::{GenerateSqlKind, generate_sql};
 use crate::model::app_state::AppState;
-use crate::model::browse::json_detail::JsonDetailMode;
-use crate::model::connection::setup::ConnectionField;
 use crate::model::shared::input_mode::InputMode;
 use crate::model::sql_editor::modal::SqlModalStatus;
 use crate::policy::write::write_guardrails::stable_row_identity_for_preview;
-use crate::ports::inbound::{Key, KeyCombo, Modifiers};
-use crate::update::action::{
-    Action, CursorMove, ExternalEditorTarget, InputTarget, ListMotion, ListTarget, ModalKind,
-};
-
-pub(super) fn handle_key(combo: KeyCombo, state: &AppState) -> Option<Action> {
-    if combo == KeyCombo::ctrl(Key::Char('e')) {
-        match state.input_mode() {
-            InputMode::SqlModal if matches!(state.sql_modal.status(), SqlModalStatus::Editing) => {
-                return Some(Action::OpenExternalEditor(ExternalEditorTarget::SqlEditor));
-            }
-            InputMode::JsonEdit => {
-                return Some(Action::OpenExternalEditor(
-                    ExternalEditorTarget::JsonbEditor,
-                ));
-            }
-            InputMode::JsonDetail if state.json_detail.mode() == JsonDetailMode::Editing => {
-                return Some(Action::OpenExternalEditor(
-                    ExternalEditorTarget::JsonbEditor,
-                ));
-            }
-            _ => {}
-        }
-    }
-    if state.input_mode() == InputMode::ConnectionSetup
-        && state.connection_setup.focused_field() == ConnectionField::SqlitePath
-        && combo == KeyCombo::ctrl(Key::Char('p'))
-    {
-        return Some(Action::OpenFilePicker);
-    }
-    if state.input_mode() == InputMode::GenerateSqlMenu {
-        let key = match combo {
-            KeyCombo {
-                key: Key::Char('p'),
-                modifiers: Modifiers::CTRL,
-            } => Key::Up,
-            KeyCombo {
-                key: Key::Char('n'),
-                modifiers: Modifiers::CTRL,
-            } => Key::Down,
-            _ if combo.modifiers.intersects(Modifiers::CTRL | Modifiers::ALT) => {
-                return Some(Action::None);
-            }
-            _ => combo.key,
-        };
-        return Some(match key {
-            Key::Esc | Key::Char('q') => Action::CloseModal(ModalKind::GenerateSqlMenu),
-            Key::Up | Key::Char('k') => Action::ListSelect {
-                target: ListTarget::GenerateSqlMenu,
-                motion: ListMotion::Previous,
-            },
-            Key::Down | Key::Char('j') => Action::ListSelect {
-                target: ListTarget::GenerateSqlMenu,
-                motion: ListMotion::Next,
-            },
-            Key::Enter => Action::GenerateSql(
-                GenerateSqlKind::ALL[state.ui.generate_sql_menu.selected().min(3)],
-            ),
-            _ => Action::None,
-        });
-    }
-    if state.input_mode() == InputMode::FilePicker {
-        return Some(match combo.key {
-            Key::Esc => Action::CloseModal(ModalKind::FilePicker),
-            Key::Enter => Action::FilePickerConfirmSelection,
-            Key::Up | Key::Char('p')
-                if combo.key == Key::Up || combo.modifiers.contains(Modifiers::CTRL) =>
-            {
-                Action::ListSelect {
-                    target: ListTarget::FilePicker,
-                    motion: ListMotion::Previous,
-                }
-            }
-            Key::Down | Key::Char('n')
-                if combo.key == Key::Down || combo.modifiers.contains(Modifiers::CTRL) =>
-            {
-                Action::ListSelect {
-                    target: ListTarget::FilePicker,
-                    motion: ListMotion::Next,
-                }
-            }
-            Key::Left | Key::Right | Key::Home | Key::End => Action::TextMoveCursor {
-                target: InputTarget::FilePickerFilter,
-                direction: match combo.key {
-                    Key::Left => CursorMove::Left,
-                    Key::Right => CursorMove::Right,
-                    Key::Home => CursorMove::Home,
-                    _ => CursorMove::End,
-                },
-            },
-            Key::Backspace => Action::TextBackspace {
-                target: InputTarget::FilePickerFilter,
-            },
-            Key::Char(ch) if !combo.modifiers.intersects(Modifiers::CTRL | Modifiers::ALT) => {
-                Action::TextInput {
-                    target: InputTarget::FilePickerFilter,
-                    ch,
-                }
-            }
-            _ => Action::None,
-        });
-    }
-    None
-}
+use crate::update::action::{Action, ExternalEditorTarget, ListMotion, ListTarget, ModalKind};
 
 pub(super) fn reduce(state: &mut AppState, action: &Action, _now: Instant) -> Option<Vec<Effect>> {
     if let Some(effects) = super::connection::file_picker::reduce(state, action) {
@@ -125,7 +20,7 @@ pub(super) fn reduce(state: &mut AppState, action: &Action, _now: Instant) -> Op
         }
         Action::ClearMarkedRows => state.result_interaction.clear_marked_rows(),
         Action::OpenModal(ModalKind::GenerateSqlMenu) => {
-            state.ui.generate_sql_menu.reset();
+            state.ui.table_picker_mut().clear_filter_and_reset();
             state.modal.set_mode(InputMode::GenerateSqlMenu);
         }
         Action::CloseModal(ModalKind::GenerateSqlMenu) => state.modal.set_mode(InputMode::Normal),
@@ -133,12 +28,12 @@ pub(super) fn reduce(state: &mut AppState, action: &Action, _now: Instant) -> Op
             target: ListTarget::GenerateSqlMenu,
             motion,
         } => {
-            let current = state.ui.generate_sql_menu.selected();
+            let current = state.ui.table_picker().selected();
             let selected = match motion {
                 ListMotion::Next => (current + 1).min(3),
                 ListMotion::Previous => current.saturating_sub(1),
             };
-            state.ui.generate_sql_menu.set_selection(selected);
+            state.ui.table_picker_mut().set_selection(selected);
         }
         Action::GenerateSql(kind) => {
             if let Some(sql) = sql_for_selection(state, *kind) {
@@ -158,9 +53,7 @@ pub(super) fn reduce(state: &mut AppState, action: &Action, _now: Instant) -> Op
                 {
                     state.sql_modal.editor().content().to_string()
                 }
-                ExternalEditorTarget::JsonbEditor
-                    if state.json_detail.mode() == JsonDetailMode::Editing =>
-                {
+                ExternalEditorTarget::JsonbEditor if state.input_mode() == InputMode::JsonEdit => {
                     state.json_detail.editor().content().to_string()
                 }
                 _ => return Some(vec![]),
@@ -249,17 +142,20 @@ mod tests {
     use crate::domain::{
         QueryResult, QuerySource, QueryValue, Table, TableKindInfo, TableStorageAttributes,
     };
+    use crate::ports::inbound::{Key, KeyCombo};
+    use crate::update::action::{CursorMove, InputTarget};
+    use crate::update::input::keymap::{KeyContext, key_action};
 
     #[test]
     fn file_picker_moves_filter_cursor_without_changing_selection() {
         let mut state = AppState::new("test".to_string());
         state.modal.set_mode(InputMode::FilePicker);
         assert!(matches!(
-            handle_key(KeyCombo::plain(Key::Left), &state),
-            Some(Action::TextMoveCursor {
+            key_action(KeyCombo::plain(Key::Left), &KeyContext::from_state(&state),),
+            Action::TextMoveCursor {
                 target: InputTarget::FilePickerFilter,
                 direction: CursorMove::Left,
-            })
+            }
         ));
     }
 
@@ -268,15 +164,21 @@ mod tests {
         let mut state = AppState::new("test".to_string());
         state.modal.set_mode(InputMode::GenerateSqlMenu);
         assert!(matches!(
-            handle_key(KeyCombo::ctrl(Key::Char('n')), &state),
-            Some(Action::ListSelect {
+            key_action(
+                KeyCombo::ctrl(Key::Char('n')),
+                &KeyContext::from_state(&state),
+            ),
+            Action::ListSelect {
                 target: ListTarget::GenerateSqlMenu,
                 motion: ListMotion::Next,
-            })
+            }
         ));
         assert!(matches!(
-            handle_key(KeyCombo::ctrl(Key::Char('q')), &state),
-            Some(Action::None)
+            key_action(
+                KeyCombo::ctrl(Key::Char('q')),
+                &KeyContext::from_state(&state),
+            ),
+            Action::None
         ));
     }
 

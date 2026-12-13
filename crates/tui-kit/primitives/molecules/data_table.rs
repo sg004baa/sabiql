@@ -1,3 +1,4 @@
+use crate::primitives::atoms::render_empty_state;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Rect};
 use ratatui::style::{Modifier, Style};
@@ -11,9 +12,9 @@ use crate::theme::ThemePalette;
 pub struct StripedTableConfig<'b> {
     pub headers: &'b [&'b str],
     pub widths: &'b [Constraint],
+    pub total_items: usize,
     pub header_bottom_margin: u16,
     pub header_separator: bool,
-    pub total_items: usize,
     pub empty_message: &'b str,
 }
 
@@ -26,7 +27,12 @@ pub fn render_striped_table<'a>(
     row_fn: impl Fn(usize) -> Vec<Cell<'a>>,
 ) {
     if config.total_items == 0 {
-        frame.render_widget(Paragraph::new(config.empty_message), area);
+        render_empty_state(
+            frame,
+            area,
+            config.empty_message,
+            Style::default().fg(theme.semantic.text.primary),
+        );
         return;
     }
 

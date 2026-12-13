@@ -1,23 +1,27 @@
+use crate::primitives::atoms::render_empty_state;
 use std::time::Instant;
 
 use ratatui::Frame;
-use ratatui::layout::Rect;
+use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 
 use crate::app::model::app_state::AppState;
+use crate::app::model::explain_context::ExplainLineLayout;
 use crate::app::model::shared::flash_timer::FlashId;
-use crate::app::model::shared::text_input::TextInputState;
-use crate::app::model::sql_editor::modal::{HIGH_RISK_INPUT_VISIBLE_WIDTH, SqlModalStatus};
-use crate::app::policy::write::sql_risk::AcknowledgeReason;
+use crate::app::model::shared::render_output::ExplainViewport;
+use crate::app::model::sql_editor::modal::SqlModalStatus;
+use crate::app::policy::write::sql_risk::ConfirmationReason;
 use crate::app::policy::{FeaturePolicy, FeatureRequirement};
-use crate::app::update::input::keybindings::sql_modal_plan_explain;
+use crate::app::update::input::keymap::{HintSurface, KeyContext, sql_view_hints};
 use crate::domain::DatabaseType;
 use crate::domain::explain_plan::ExplainPlan;
 use crate::domain::sqlite_sql::SQLITE_EXPLAIN_QUERY_PLAN_PREFIX;
-use crate::primitives::atoms::{apply_yank_flash, text_cursor_spans};
+use crate::primitives::atoms::apply_yank_flash;
 use crate::theme::ThemePalette;
+
+use super::scroll::{measure_line, render_lines};
 
 pub(super) fn render(
     frame: &mut Frame,
@@ -25,47 +29,37 @@ pub(super) fn render(
     state: &AppState,
     now: Instant,
     theme: &ThemePalette,
-) -> u16 {
+) -> Option<ExplainViewport> {
     let feature_policy = FeaturePolicy::new(&state.session.active_engine_feature_profile());
     if !feature_policy.is_enabled(FeatureRequirement::Explain) {
-        let placeholder = Line::from(Span::styled(
-            " EXPLAIN is unavailable for this database",
+        render_empty_state(
+            frame,
+            area,
+            "EXPLAIN is unavailable for this database",
             Style::default().fg(theme.semantic.text.placeholder),
+        );
+        return None;
+    }
+
+    if let SqlModalStatus::ConfirmingAnalyze(confirmation) = state.sql_modal.status() {
+        let lines = build_analyze_acknowledge_lines(
+            area,
+            &confirmation.query,
+            state.sql_modal.confirmation_reason(),
+            theme,
+        );
+        return Some(super::scroll::render_confirmation(
+            frame,
+            area,
+            lines,
+            state.explain.confirm_scroll_offset(),
         ));
-        frame.render_widget(Paragraph::new(vec![placeholder]), area);
-        return area.height;
-    }
-
-    // Inline EXPLAIN ANALYZE confirmation for destructive DML
-    if let SqlModalStatus::ConfirmingAnalyzeHigh {
-        query,
-        input,
-        target_name,
-    } = state.sql_modal.status()
-    {
-        let lines = build_analyze_confirm_lines(area, query, input, target_name, theme);
-        render_scrolled(frame, area, lines, state.explain.confirm_scroll_offset());
-        return area.height;
-    }
-
-    if let SqlModalStatus::ConfirmingAnalyzeRisk { query, reason } = state.sql_modal.status() {
-        let lines = build_analyze_acknowledge_lines(area, query, reason, theme);
-        render_scrolled(frame, area, lines, state.explain.confirm_scroll_offset());
-        return area.height;
     }
 
     if let Some(error) = state.explain.error() {
-        let lines: Vec<Line> = error
-            .lines()
-            .map(|line| {
-                Line::from(Span::styled(
-                    line.to_string(),
-                    Style::default().fg(theme.semantic.status.error),
-                ))
-            })
-            .collect();
-        frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);
-        area.height
+        Some(render_body(frame, area, state, error, None, |line| {
+            Line::styled(line, Style::default().fg(theme.semantic.status.error))
+        }))
     } else if let Some(plan_text) = state.explain.plan_text() {
         let (label, label_style) = if state.explain.is_analyze() {
             (
@@ -74,20 +68,21 @@ pub(super) fn render(
                     .fg(theme.semantic.text.accent)
                     .add_modifier(Modifier::BOLD),
             )
-        } else if state.session.active_database_type_or_default() == DatabaseType::SQLite {
-            (
-                SQLITE_EXPLAIN_QUERY_PLAN_PREFIX,
-                Style::default()
-                    .fg(theme.semantic.text.accent)
-                    .add_modifier(Modifier::BOLD),
-            )
         } else {
-            (
-                "EXPLAIN",
-                Style::default()
-                    .fg(theme.semantic.text.accent)
-                    .add_modifier(Modifier::BOLD),
-            )
+            match state.session.active_database_type_or_default() {
+                DatabaseType::SQLite => (
+                    SQLITE_EXPLAIN_QUERY_PLAN_PREFIX,
+                    Style::default()
+                        .fg(theme.semantic.text.accent)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                DatabaseType::PostgreSQL | DatabaseType::MySQL => (
+                    "EXPLAIN",
+                    Style::default()
+                        .fg(theme.semantic.text.accent)
+                        .add_modifier(Modifier::BOLD),
+                ),
+            }
         };
         let time_secs = state.explain.execution_time_ms() as f64 / 1000.0;
         let header = Line::from(vec![
@@ -102,48 +97,94 @@ pub(super) fn render(
         let query_line = Line::from(vec![
             Span::styled("  ", Style::default()),
             Span::styled(
-                query_snippet.to_string(),
+                query_snippet,
                 Style::default().fg(theme.semantic.text.muted),
             ),
         ]);
 
-        let scroll = state.explain.scroll_offset();
         let mut lines = vec![header, query_line];
-        if state.explain.is_analyze()
-            && state.session.active_database_type_or_default() == DatabaseType::MySQL
-        {
+        let shows_actual_metrics = match state.session.active_database_type_or_default() {
+            DatabaseType::MySQL => state.explain.is_analyze(),
+            DatabaseType::PostgreSQL | DatabaseType::SQLite => false,
+        };
+        if shows_actual_metrics {
             lines.push(Line::from(Span::styled(
                 format!("  {}", format_actual_metrics(state.explain.current_plan())),
                 Style::default().fg(theme.semantic.text.muted),
             )));
         }
         lines.push(Line::raw(""));
-        lines.extend(
-            plan_text
-                .lines()
-                .skip(scroll)
-                .map(|line| super::plan_highlight::highlight_plan_line(line, theme)),
-        );
+        let header = Paragraph::new(lines).wrap(Wrap { trim: false });
+        let max_header_height = area.height.saturating_sub(u16::from(!plan_text.is_empty()));
+        let header_height = header
+            .line_count(area.width)
+            .min(usize::from(max_header_height)) as u16;
+        let [header_area, body] =
+            Layout::vertical([Constraint::Length(header_height), Constraint::Min(0)]).areas(area);
+        frame.render_widget(header, header_area);
 
-        let flash_active = state.flash_timers.is_active(FlashId::SqlModal, now);
-        let content_start = lines
-            .iter()
-            .position(|line| line == &Line::raw(""))
-            .unwrap_or(0)
-            + 1;
-        apply_yank_flash(&mut lines[content_start..], flash_active, theme);
-
-        frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);
-        area.height
+        let flash = state
+            .flash_timers
+            .is_active(FlashId::SqlModal, now)
+            .then_some(theme);
+        Some(render_body(frame, body, state, plan_text, flash, |line| {
+            super::plan_highlight::highlight_plan_line(line, theme)
+        }))
     } else {
-        let explain_key = sql_modal_plan_explain(state.settings.saved_keymap_preset()).key;
-        let placeholder = Line::from(Span::styled(
-            format!(" Press {explain_key} to run EXPLAIN"),
+        let explain_key = sql_view_hints(
+            HintSurface::ExplainPlaceholder,
+            &KeyContext::from_state(state),
+        )
+        .into_iter()
+        .next()
+        .map_or_else(String::new, |hint| hint.key);
+        render_empty_state(
+            frame,
+            area,
+            &format!("Press {explain_key} to run EXPLAIN"),
             Style::default().fg(theme.semantic.text.placeholder),
-        ));
-        frame.render_widget(Paragraph::new(vec![placeholder]), area);
-        area.height
+        );
+        None
     }
+}
+
+fn render_body<'a>(
+    frame: &mut Frame,
+    area: Rect,
+    state: &AppState,
+    text: &'a str,
+    flash: Option<&ThemePalette>,
+    build_line: impl Fn(&'a str) -> Line<'a>,
+) -> ExplainViewport {
+    let layout = state
+        .explain
+        .plan_line_layout(area.width)
+        .cloned()
+        .unwrap_or_else(|| {
+            let heights = text.lines().map(|line| {
+                // Neither highlighting nor Ratatui's display cells can exceed the raw byte length.
+                if area.width > 0 && line.len() <= usize::from(area.width) {
+                    1
+                } else {
+                    measure_line(build_line(line), area.width)
+                }
+            });
+            ExplainLineLayout::new(area.width, heights)
+        });
+    let max_scroll = layout.max_scroll(area.height);
+    let offset = state.explain.scroll_offset().min(max_scroll);
+    let (start, wrapped_offset) = layout.position(offset);
+    let mut lines: Vec<_> = text
+        .lines()
+        .skip(start)
+        .take(usize::from(area.height))
+        .map(build_line)
+        .collect();
+    if let Some(theme) = flash {
+        apply_yank_flash(&mut lines, true, theme);
+    }
+    render_lines(frame, area, lines, wrapped_offset);
+    ExplainViewport { layout, max_scroll }
 }
 
 pub(super) fn format_actual_metrics(plan: Option<&ExplainPlan>) -> String {
@@ -162,120 +203,16 @@ pub(super) fn format_actual_metrics(plan: Option<&ExplainPlan>) -> String {
     format!("Actual: time={start:.3}..{end:.3} ms rows={rows} loops={loops}")
 }
 
-fn render_scrolled(frame: &mut Frame, area: Rect, lines: Vec<Line>, scroll_offset: usize) {
-    let max_scroll = lines.len().saturating_sub(area.height as usize);
-    let clamped = scroll_offset.min(max_scroll);
-    let visible: Vec<Line> = lines.into_iter().skip(clamped).collect();
-    frame.render_widget(Paragraph::new(visible).wrap(Wrap { trim: false }), area);
-}
-
-fn build_analyze_confirm_lines<'a>(
-    area: Rect,
-    query: &'a str,
-    input: &'a TextInputState,
-    name: &'a str,
-    theme: &ThemePalette,
-) -> Vec<Line<'a>> {
-    let mut lines = Vec::new();
-
-    let header_style = Style::default()
-        .fg(theme.semantic.status.error)
-        .add_modifier(Modifier::BOLD);
-
-    lines.push(Line::raw(""));
-    lines.push(Line::from(Span::styled(
-        " \u{26a0} EXPLAIN ANALYZE",
-        header_style,
-    )));
-    lines.push(Line::raw(""));
-
-    let sep = "\u{2500}".repeat(area.width.saturating_sub(2) as usize);
-    lines.push(Line::styled(format!(" {sep}"), theme.modal_border_style()));
-    lines.push(Line::raw(""));
-
-    lines.push(Line::from(Span::styled(
-        " This is a destructive statement. EXPLAIN ANALYZE will",
-        header_style,
-    )));
-    lines.push(Line::from(Span::styled(
-        " execute it and data loss may occur.",
-        header_style,
-    )));
-    lines.push(Line::raw(""));
-
-    let full_query = query;
-    for line in full_query.lines() {
-        lines.push(Line::from(Span::styled(
-            format!("  {line}"),
-            Style::default().fg(theme.semantic.text.dim),
-        )));
-    }
-    lines.push(Line::raw(""));
-
-    let is_match = input.content() == name;
-    let prompt = format!(" Type \"{name}\" to confirm: > ");
-    let mut prompt_spans = vec![Span::styled(
-        prompt,
-        Style::default().fg(theme.semantic.text.secondary),
-    )];
-    prompt_spans.extend(text_cursor_spans(
-        input.content(),
-        input.cursor(),
-        input.viewport_offset(),
-        HIGH_RISK_INPUT_VISIBLE_WIDTH,
-        theme,
-    ));
-    if is_match {
-        prompt_spans.push(Span::styled(
-            " \u{2713}",
-            Style::default().fg(theme.semantic.status.success),
-        ));
-    }
-    lines.push(Line::from(prompt_spans));
-
-    lines
-}
-
 fn build_analyze_acknowledge_lines<'a>(
     area: Rect,
     query: &'a str,
-    reason: &AcknowledgeReason,
+    reason: ConfirmationReason,
     theme: &ThemePalette,
 ) -> Vec<Line<'a>> {
     let mut lines = Vec::new();
 
-    let (header_color, explanation) = match reason {
-        AcknowledgeReason::UnknownRisk => (
-            theme.semantic.status.warning,
-            [
-                " sabiql can't assess this statement's risk.",
-                " EXPLAIN ANALYZE will execute it.",
-            ],
-        ),
-        AcknowledgeReason::TargetNameUnavailable => (
-            theme.semantic.status.error,
-            [
-                " This is a destructive statement. EXPLAIN ANALYZE will",
-                " execute it and data loss may occur.",
-            ],
-        ),
-        AcknowledgeReason::NonAtomicTransaction => (
-            theme.semantic.status.warning,
-            [
-                " SQLite must run this script without an automatic",
-                " transaction. EXPLAIN ANALYZE will execute it.",
-            ],
-        ),
-        AcknowledgeReason::AnalyzeExecution => (
-            theme.semantic.status.warning,
-            [
-                " This read-only statement will be executed.",
-                " EXPLAIN ANALYZE will run it and may take time.",
-            ],
-        ),
-    };
     let header_style = Style::default()
-        .fg(header_color)
+        .fg(theme.semantic.status.warning)
         .add_modifier(Modifier::BOLD);
 
     lines.push(Line::raw(""));
@@ -289,13 +226,10 @@ fn build_analyze_acknowledge_lines<'a>(
     lines.push(Line::styled(format!(" {sep}"), theme.modal_border_style()));
     lines.push(Line::raw(""));
 
-    for text in explanation {
-        lines.push(Line::from(Span::styled(text, header_style)));
-    }
-    if matches!(reason, AcknowledgeReason::AnalyzeExecution) {
+    for message in super::confirmation::messages(reason, true) {
         lines.push(Line::from(Span::styled(
-            " Risk: LOW",
-            Style::default().fg(theme.semantic.text.secondary),
+            format!(" {message}"),
+            header_style,
         )));
     }
     lines.push(Line::raw(""));
@@ -306,12 +240,5 @@ fn build_analyze_acknowledge_lines<'a>(
             Style::default().fg(theme.semantic.text.dim),
         )));
     }
-    lines.push(Line::raw(""));
-
-    lines.push(Line::from(Span::styled(
-        " Press Enter to execute  Esc: Cancel",
-        Style::default().fg(theme.semantic.text.secondary),
-    )));
-
     lines
 }

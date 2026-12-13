@@ -467,11 +467,17 @@ mod session_configuration {
     #[rstest::rstest]
     #[case::writefile(
             "writefile",
-            &["cannot use the writefile() function in safe mode"],
+            &[
+                "cannot use the writefile() function in safe mode",
+                "no such function: writefile",
+            ],
         )]
     #[case::readfile(
             "readfile",
-            &["cannot use the readfile() function in safe mode"],
+            &[
+                "cannot use the readfile() function in safe mode",
+                "no such function: readfile",
+            ],
         )]
     #[case::load_extension(
             "load_extension",

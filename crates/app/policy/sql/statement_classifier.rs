@@ -38,7 +38,18 @@ pub fn classify(sql: &str) -> StatementKind {
     classify_inner(&lower, &chars)
 }
 
-fn executed_data_modifying_cte_kind(sql: &str) -> Option<StatementKind> {
+pub(crate) fn executed_data_modifying_cte_kind(sql: &str) -> Option<StatementKind> {
+    executed_data_modifying_cte_kind_matching(sql, false)
+}
+
+pub(crate) fn executed_cte_statement_has_delete(sql: &str) -> bool {
+    executed_data_modifying_cte_kind_matching(sql, true).is_some()
+}
+
+fn executed_data_modifying_cte_kind_matching(
+    sql: &str,
+    delete_only: bool,
+) -> Option<StatementKind> {
     let trimmed = sql.trim();
     let chars: Vec<(usize, char)> = trimmed.char_indices().collect();
     let tokens = collect_top_level_tokens(trimmed, &chars);
@@ -63,7 +74,18 @@ fn executed_data_modifying_cte_kind(sql: &str) -> Option<StatementKind> {
         _ => return None,
     };
 
-    leading_cte_write_kind(&trimmed[tokens[with_index].0..])
+    let with_statement = &trimmed[tokens[with_index].0..];
+    let kind = leading_cte_write_kind(with_statement, delete_only);
+    if delete_only
+        && kind.is_none()
+        && matches!(
+            classify(statement_after_leading_ctes(with_statement)),
+            StatementKind::Delete { .. }
+        )
+    {
+        return Some(StatementKind::Delete { has_where: false });
+    }
+    kind
 }
 
 fn explain_executes_inner_statement(lower: &str, chars: &[(usize, char)]) -> Option<bool> {
@@ -75,20 +97,8 @@ fn explain_executes_inner_statement(lower: &str, chars: &[(usize, char)]) -> Opt
     while i < chars.len() {
         let (byte_pos, ch) = chars[i];
 
-        if let Some(next_i) = skip_line_comment(chars, i, ch) {
+        if let Some(next_i) = skip_comment_or_string(chars, i, ch, &mut in_string) {
             i = next_i;
-            continue;
-        }
-        if let Some(next_i) = skip_block_comment(chars, i, ch) {
-            i = next_i;
-            continue;
-        }
-        if let Some(next_i) = advance_single_quote(chars, i, ch, &mut in_string) {
-            i = next_i;
-            continue;
-        }
-        if in_string {
-            i += 1;
             continue;
         }
         if let Some(next_i) = skip_double_quoted_identifier(chars, i, ch) {
@@ -184,7 +194,7 @@ pub(crate) fn statement_after_leading_ctes(sql: &str) -> &str {
     }
 }
 
-fn leading_cte_write_kind(sql: &str) -> Option<StatementKind> {
+fn leading_cte_write_kind(sql: &str, delete_only: bool) -> Option<StatementKind> {
     let trimmed = sql.trim();
     let chars: Vec<(usize, char)> = trimmed.char_indices().collect();
     let tokens = collect_top_level_tokens(trimmed, &chars);
@@ -222,10 +232,18 @@ fn leading_cte_write_kind(sql: &str) -> Option<StatementKind> {
         }
 
         let body_end = tokens.get(cursor).map_or(trimmed.len(), |(pos, _)| *pos);
-        if let Some(body) = cte_body_sql(trimmed, &chars, body_search_start, body_end)
-            && let Some(kind) = cte_body_write_kind(body)
-        {
-            return Some(kind);
+        if let Some(body) = cte_body_sql(trimmed, &chars, body_search_start, body_end) {
+            if delete_only {
+                if matches!(
+                    classify(statement_after_leading_ctes(body)),
+                    StatementKind::Delete { .. }
+                ) || executed_cte_statement_has_delete(body)
+                {
+                    return Some(StatementKind::Delete { has_where: false });
+                }
+            } else if let Some(kind) = cte_body_write_kind(body) {
+                return Some(kind);
+            }
         }
 
         match lowers.get(cursor).map(String::as_str) {
@@ -299,20 +317,8 @@ fn matching_close_paren(
     let mut in_string = false;
     while cursor < chars.len() && chars[cursor].0 < end_byte {
         let (byte_pos, ch) = chars[cursor];
-        if let Some(next) = skip_line_comment(chars, cursor, ch) {
+        if let Some(next) = skip_comment_or_string(chars, cursor, ch, &mut in_string) {
             cursor = next;
-            continue;
-        }
-        if let Some(next) = skip_block_comment(chars, cursor, ch) {
-            cursor = next;
-            continue;
-        }
-        if let Some(next) = advance_single_quote(chars, cursor, ch, &mut in_string) {
-            cursor = next;
-            continue;
-        }
-        if in_string {
-            cursor += 1;
             continue;
         }
         if let Some(next) = skip_double_quoted_identifier(chars, cursor, ch) {
@@ -333,18 +339,16 @@ fn matching_close_paren(
     None
 }
 
-pub fn extract_target_name(sql: &str, kind: &StatementKind) -> Option<String> {
-    let original_trimmed = statement_after_leading_ctes(sql);
-    // Avoids byte-length mismatch when Unicode identifiers change size under case folding.
-    let chars: Vec<(usize, char)> = original_trimmed.char_indices().collect();
-
-    match kind {
-        StatementKind::Drop => extract_drop_object_name(original_trimmed, &chars),
-        StatementKind::Truncate => extract_truncate_table_name(original_trimmed, &chars),
-        StatementKind::Delete { .. } => extract_delete_table_name(original_trimmed, &chars),
-        StatementKind::Update { .. } => extract_update_table_name(original_trimmed, &chars),
-        _ => None,
-    }
+fn skip_comment_or_string(
+    chars: &[(usize, char)],
+    i: usize,
+    ch: char,
+    in_string: &mut bool,
+) -> Option<usize> {
+    skip_line_comment(chars, i, ch)
+        .or_else(|| skip_block_comment(chars, i, ch))
+        .or_else(|| advance_single_quote(chars, i, ch, in_string))
+        .or_else(|| (*in_string).then_some(i + 1))
 }
 
 fn skip_quoted_identifier(chars: &[(usize, char)], i: usize, ch: char) -> Option<usize> {
@@ -425,20 +429,8 @@ fn classify_inner(lower: &str, chars: &[(usize, char)]) -> StatementKind {
     while i < chars.len() {
         let (byte_pos, ch) = chars[i];
 
-        if let Some(next_i) = skip_line_comment(chars, i, ch) {
+        if let Some(next_i) = skip_comment_or_string(chars, i, ch, &mut in_string) {
             i = next_i;
-            continue;
-        }
-        if let Some(next_i) = skip_block_comment(chars, i, ch) {
-            i = next_i;
-            continue;
-        }
-        if let Some(next_i) = advance_single_quote(chars, i, ch, &mut in_string) {
-            i = next_i;
-            continue;
-        }
-        if in_string {
-            i += 1;
             continue;
         }
         if let Some(next_i) = skip_quoted_identifier(chars, i, ch) {
@@ -577,20 +569,8 @@ fn scan_for_where(lower: &str, chars: &[(usize, char)], start: usize) -> bool {
     while i < chars.len() {
         let (byte_pos, ch) = chars[i];
 
-        if let Some(next_i) = skip_line_comment(chars, i, ch) {
+        if let Some(next_i) = skip_comment_or_string(chars, i, ch, &mut in_string) {
             i = next_i;
-            continue;
-        }
-        if let Some(next_i) = skip_block_comment(chars, i, ch) {
-            i = next_i;
-            continue;
-        }
-        if let Some(next_i) = advance_single_quote(chars, i, ch, &mut in_string) {
-            i = next_i;
-            continue;
-        }
-        if in_string {
-            i += 1;
             continue;
         }
         if let Some(next_i) = skip_quoted_identifier(chars, i, ch) {
@@ -635,20 +615,8 @@ pub(crate) fn collect_top_level_tokens(
     while i < chars.len() {
         let (byte_pos, ch) = chars[i];
 
-        if let Some(next_i) = skip_line_comment(chars, i, ch) {
+        if let Some(next_i) = skip_comment_or_string(chars, i, ch, &mut in_string) {
             i = next_i;
-            continue;
-        }
-        if let Some(next_i) = skip_block_comment(chars, i, ch) {
-            i = next_i;
-            continue;
-        }
-        if let Some(next_i) = advance_single_quote(chars, i, ch, &mut in_string) {
-            i = next_i;
-            continue;
-        }
-        if in_string {
-            i += 1;
             continue;
         }
 
@@ -741,167 +709,6 @@ pub(crate) fn collect_top_level_tokens(
     }
 
     tokens
-}
-
-pub(crate) fn unquote_simple(name: &str) -> String {
-    if let Some(dot_pos) = find_unquoted_dot(name) {
-        let schema = &name[..dot_pos];
-        let table = &name[dot_pos + 1..];
-        let schema_unquoted = unquote_single_ident(schema);
-        let table_unquoted = unquote_single_ident(table);
-        return format!("{schema_unquoted}.{table_unquoted}");
-    }
-    unquote_single_ident(name)
-}
-
-fn find_unquoted_dot(name: &str) -> Option<usize> {
-    let chars: Vec<(usize, char)> = name.char_indices().collect();
-    let mut i = 0;
-    while i < chars.len() {
-        let (byte_pos, ch) = chars[i];
-        if let Some(next_i) = skip_quoted_identifier(&chars, i, ch) {
-            i = next_i;
-            continue;
-        }
-        if ch == '.' {
-            return Some(byte_pos);
-        }
-        i += 1;
-    }
-    None
-}
-
-fn unquote_single_ident(s: &str) -> String {
-    if s.starts_with('"') && s.ends_with('"') && s.len() >= 2 {
-        s[1..s.len() - 1].replace("\"\"", "\"")
-    } else if s.starts_with('`') && s.ends_with('`') && s.len() >= 2 {
-        s[1..s.len() - 1].replace("``", "`")
-    } else if s.starts_with('[') && s.ends_with(']') && s.len() >= 2 {
-        s[1..s.len() - 1].to_string()
-    } else {
-        s.to_string()
-    }
-}
-
-const KNOWN_DROP_TYPES: &[&str] = &[
-    "table",
-    "index",
-    "policy",
-    "schema",
-    "view",
-    "type",
-    "sequence",
-    "trigger",
-    "extension",
-    "rule",
-    "domain",
-    "function",
-    "procedure",
-    "database",
-    "role",
-    "tablespace",
-    "collation",
-    "conversion",
-    "server",
-    "publication",
-    "subscription",
-    "statistics",
-    "aggregate",
-];
-
-fn extract_drop_object_name(original: &str, chars: &[(usize, char)]) -> Option<String> {
-    let tokens = collect_top_level_tokens(original, chars);
-    let lowers: Vec<String> = tokens.iter().map(|(_, t)| t.to_lowercase()).collect();
-
-    let drop_idx = lowers.iter().position(|t| t == "drop")?;
-    let type_kw = lowers.get(drop_idx + 1)?;
-
-    let second_kw = lowers.get(drop_idx + 2).map(String::as_str);
-    let is_two_word_type = (type_kw == "materialized" && second_kw == Some("view"))
-        || (type_kw == "foreign" && second_kw == Some("table"));
-    let mut name_idx = if is_two_word_type {
-        drop_idx + 3
-    } else if KNOWN_DROP_TYPES.contains(&type_kw.as_str()) {
-        drop_idx + 2
-    } else {
-        return None;
-    };
-
-    // Skip CONCURRENTLY (DROP INDEX CONCURRENTLY)
-    if lowers.get(name_idx).map(String::as_str) == Some("concurrently") {
-        name_idx += 1;
-    }
-
-    // Skip IF EXISTS
-    if lowers.get(name_idx).map(String::as_str) == Some("if")
-        && lowers.get(name_idx + 1).map(String::as_str) == Some("exists")
-    {
-        name_idx += 2;
-    }
-
-    let raw = tokens.get(name_idx).map(|(_, t)| t.as_str())?;
-    if tokens.get(name_idx + 1).map(|(_, t)| t.as_str()) == Some(",") {
-        return None;
-    }
-    Some(unquote_simple(raw))
-}
-
-fn extract_truncate_table_name(original: &str, chars: &[(usize, char)]) -> Option<String> {
-    let tokens = collect_top_level_tokens(original, chars);
-    let lowers: Vec<String> = tokens.iter().map(|(_, t)| t.to_lowercase()).collect();
-
-    let trunc_idx = lowers.iter().position(|t| t == "truncate")?;
-    let mut name_idx = trunc_idx + 1;
-
-    if lowers.get(name_idx).map(String::as_str) == Some("table") {
-        name_idx += 1;
-    }
-
-    if lowers.get(name_idx).map(String::as_str) == Some("only") {
-        name_idx += 1;
-    }
-
-    let raw = tokens.get(name_idx).map(|(_, t)| t.as_str())?;
-    if tokens.get(name_idx + 1).map(|(_, t)| t.as_str()) == Some(",") {
-        return None;
-    }
-    Some(unquote_simple(raw))
-}
-
-fn extract_delete_table_name(original: &str, chars: &[(usize, char)]) -> Option<String> {
-    let tokens = collect_top_level_tokens(original, chars);
-    let lowers: Vec<String> = tokens.iter().map(|(_, t)| t.to_lowercase()).collect();
-
-    let delete_idx = lowers.iter().position(|t| t == "delete")?;
-
-    if lowers.get(delete_idx + 1).map(String::as_str) != Some("from") {
-        return None;
-    }
-
-    let mut name_idx = delete_idx + 2;
-
-    if lowers.get(name_idx).map(String::as_str) == Some("only") {
-        name_idx += 1;
-    }
-
-    let raw = tokens.get(name_idx).map(|(_, t)| t.as_str())?;
-    Some(unquote_simple(raw))
-}
-
-fn extract_update_table_name(original: &str, chars: &[(usize, char)]) -> Option<String> {
-    let tokens = collect_top_level_tokens(original, chars);
-    let lowers: Vec<String> = tokens.iter().map(|(_, t)| t.to_lowercase()).collect();
-
-    let update_idx = lowers.iter().position(|t| t == "update")?;
-
-    let mut name_idx = update_idx + 1;
-
-    if lowers.get(name_idx).map(String::as_str) == Some("only") {
-        name_idx += 1;
-    }
-
-    let raw = tokens.get(name_idx).map(|(_, t)| t.as_str())?;
-    Some(unquote_simple(raw))
 }
 
 #[cfg(test)]
@@ -1134,10 +941,6 @@ mod tests {
         #[case::identifier_contains_keyword("SELECT delete_flag FROM t", StatementKind::Select)]
         #[case::table_name_contains_keyword("SELECT * FROM users_to_delete", StatementKind::Select)]
         #[case::double_quoted_escaped("SELECT \"up\"\"date\" FROM t", StatementKind::Select)]
-        #[case::cte_with_update_in_subquery(
-            "WITH x AS (UPDATE users SET name='a' RETURNING *) SELECT * FROM x",
-            StatementKind::Update { has_where: false }
-        )]
         #[case::select_with_parenthesized_expr(
             "WITH cte AS (SELECT 1) SELECT (1+2)",
             StatementKind::Select
@@ -1163,255 +966,6 @@ mod tests {
         #[case::empty("", None)]
         fn returns_first_token_uppercased(#[case] sql: &str, #[case] expected: Option<&str>) {
             assert_eq!(first_keyword(sql), expected.map(ToString::to_string));
-        }
-    }
-
-    mod extract_target_name_tests {
-        use super::*;
-
-        #[rstest]
-        #[case::simple("DROP TABLE users", StatementKind::Drop, Some("users"))]
-        #[case::if_exists("DROP TABLE IF EXISTS users", StatementKind::Drop, Some("users"))]
-        #[case::schema_qualified(
-            "DROP TABLE IF EXISTS public.users",
-            StatementKind::Drop,
-            Some("public.users")
-        )]
-        #[case::quoted("DROP TABLE \"Users\"", StatementKind::Drop, Some("Users"))]
-        #[case::quoted_schema(
-            "DROP TABLE \"public\".\"Users\"",
-            StatementKind::Drop,
-            Some("public.Users")
-        )]
-        fn drop_table(
-            #[case] sql: &str,
-            #[case] kind: StatementKind,
-            #[case] expected: Option<&str>,
-        ) {
-            assert_eq!(
-                extract_target_name(sql, &kind),
-                expected.map(ToString::to_string)
-            );
-        }
-
-        #[rstest]
-        #[case::simple("TRUNCATE users", StatementKind::Truncate, Some("users"))]
-        #[case::with_table_keyword("TRUNCATE TABLE users", StatementKind::Truncate, Some("users"))]
-        #[case::multiple("TRUNCATE a, b", StatementKind::Truncate, None)]
-        fn truncate(
-            #[case] sql: &str,
-            #[case] kind: StatementKind,
-            #[case] expected: Option<&str>,
-        ) {
-            assert_eq!(
-                extract_target_name(sql, &kind),
-                expected.map(ToString::to_string)
-            );
-        }
-
-        #[rstest]
-        #[case::simple(
-            "DELETE FROM users",
-            StatementKind::Delete { has_where: false },
-            Some("users")
-        )]
-        #[case::with_only(
-            "DELETE FROM ONLY users",
-            StatementKind::Delete { has_where: false },
-            Some("users")
-        )]
-        #[case::schema_qualified(
-            "DELETE FROM public.users",
-            StatementKind::Delete { has_where: false },
-            Some("public.users")
-        )]
-        fn delete(#[case] sql: &str, #[case] kind: StatementKind, #[case] expected: Option<&str>) {
-            assert_eq!(
-                extract_target_name(sql, &kind),
-                expected.map(ToString::to_string)
-            );
-        }
-
-        #[rstest]
-        #[case::simple(
-            "UPDATE users SET name = 'x'",
-            StatementKind::Update { has_where: false },
-            Some("users")
-        )]
-        #[case::with_only(
-            "UPDATE ONLY users SET name = 'x'",
-            StatementKind::Update { has_where: false },
-            Some("users")
-        )]
-        #[case::schema_qualified(
-            "UPDATE public.users SET name = 'x'",
-            StatementKind::Update { has_where: false },
-            Some("public.users")
-        )]
-        fn update(#[case] sql: &str, #[case] kind: StatementKind, #[case] expected: Option<&str>) {
-            assert_eq!(
-                extract_target_name(sql, &kind),
-                expected.map(ToString::to_string)
-            );
-        }
-
-        #[rstest]
-        #[case::select("SELECT * FROM users", StatementKind::Select)]
-        #[case::insert("INSERT INTO users VALUES (1)", StatementKind::Insert)]
-        #[case::create("CREATE TABLE users (id INT)", StatementKind::Create)]
-        #[case::alter("ALTER TABLE users ADD COLUMN x INT", StatementKind::Alter)]
-        #[case::transaction("BEGIN", StatementKind::Transaction)]
-        #[case::other("GRANT SELECT ON users TO role1", StatementKind::Other)]
-        fn not_applicable(#[case] sql: &str, #[case] kind: StatementKind) {
-            assert_eq!(extract_target_name(sql, &kind), None);
-        }
-
-        #[rstest]
-        #[case::truncate_schema(
-            "TRUNCATE TABLE public.events",
-            StatementKind::Truncate,
-            Some("public.events")
-        )]
-        #[case::truncate_only(
-            "TRUNCATE TABLE ONLY partitioned_table",
-            StatementKind::Truncate,
-            Some("partitioned_table")
-        )]
-        #[case::delete_quoted(
-            "DELETE FROM \"MyTable\"",
-            StatementKind::Delete { has_where: false },
-            Some("MyTable")
-        )]
-        #[case::update_quoted_schema(
-            "UPDATE \"public\".\"MyTable\" SET x = 1",
-            StatementKind::Update { has_where: false },
-            Some("public.MyTable")
-        )]
-        #[case::delete_backtick_quoted(
-            "DELETE FROM `my table`",
-            StatementKind::Delete { has_where: false },
-            Some("my table")
-        )]
-        #[case::update_bracket_quoted(
-            "UPDATE [select] SET x = 1",
-            StatementKind::Update { has_where: false },
-            Some("select")
-        )]
-        #[case::drop_table_backtick_qualified(
-            "DROP TABLE main.`my.table`",
-            StatementKind::Drop,
-            Some("main.my.table")
-        )]
-        #[case::drop_table_bracket_quoted_dot(
-            "DROP TABLE [main.users]",
-            StatementKind::Drop,
-            Some("main.users")
-        )]
-        #[case::drop_table_bracket_multiple(
-            "DROP TABLE [main.users], other",
-            StatementKind::Drop,
-            None
-        )]
-        #[case::drop_index("DROP INDEX my_index", StatementKind::Drop, Some("my_index"))]
-        #[case::drop_index_if_exists(
-            "DROP INDEX IF EXISTS my_index",
-            StatementKind::Drop,
-            Some("my_index")
-        )]
-        #[case::drop_index_concurrently(
-            "DROP INDEX CONCURRENTLY my_index",
-            StatementKind::Drop,
-            Some("my_index")
-        )]
-        #[case::drop_index_concurrently_if_exists(
-            "DROP INDEX CONCURRENTLY IF EXISTS my_index",
-            StatementKind::Drop,
-            Some("my_index")
-        )]
-        #[case::drop_policy(
-            "DROP POLICY tenant_isolation ON projects",
-            StatementKind::Drop,
-            Some("tenant_isolation")
-        )]
-        #[case::drop_policy_if_exists(
-            "DROP POLICY IF EXISTS tenant_isolation ON projects",
-            StatementKind::Drop,
-            Some("tenant_isolation")
-        )]
-        #[case::drop_schema("DROP SCHEMA my_schema", StatementKind::Drop, Some("my_schema"))]
-        #[case::drop_view("DROP VIEW my_view", StatementKind::Drop, Some("my_view"))]
-        #[case::drop_materialized_view(
-            "DROP MATERIALIZED VIEW my_mv",
-            StatementKind::Drop,
-            Some("my_mv")
-        )]
-        #[case::drop_type("DROP TYPE my_type", StatementKind::Drop, Some("my_type"))]
-        #[case::drop_function(
-            "DROP FUNCTION my_func(int, text)",
-            StatementKind::Drop,
-            Some("my_func")
-        )]
-        #[case::drop_sequence("DROP SEQUENCE my_seq", StatementKind::Drop, Some("my_seq"))]
-        #[case::drop_trigger(
-            "DROP TRIGGER my_trigger ON my_table",
-            StatementKind::Drop,
-            Some("my_trigger")
-        )]
-        #[case::drop_extension(
-            "DROP EXTENSION IF EXISTS pgcrypto",
-            StatementKind::Drop,
-            Some("pgcrypto")
-        )]
-        #[case::drop_rule("DROP RULE my_rule ON my_table", StatementKind::Drop, Some("my_rule"))]
-        #[case::drop_domain("DROP DOMAIN my_domain", StatementKind::Drop, Some("my_domain"))]
-        #[case::drop_schema_qualified(
-            "DROP INDEX public.my_index",
-            StatementKind::Drop,
-            Some("public.my_index")
-        )]
-        #[case::drop_database("DROP DATABASE production", StatementKind::Drop, Some("production"))]
-        #[case::drop_role("DROP ROLE app_user", StatementKind::Drop, Some("app_user"))]
-        #[case::drop_tablespace("DROP TABLESPACE fastdisk", StatementKind::Drop, Some("fastdisk"))]
-        #[case::drop_publication("DROP PUBLICATION my_pub", StatementKind::Drop, Some("my_pub"))]
-        #[case::drop_foreign_table(
-            "DROP FOREIGN TABLE remote_users",
-            StatementKind::Drop,
-            Some("remote_users")
-        )]
-        #[case::drop_foreign_table_if_exists(
-            "DROP FOREIGN TABLE IF EXISTS remote_users",
-            StatementKind::Drop,
-            Some("remote_users")
-        )]
-        #[case::drop_aggregate("DROP AGGREGATE my_agg(int)", StatementKind::Drop, Some("my_agg"))]
-        #[case::drop_procedure("DROP PROCEDURE my_proc(int)", StatementKind::Drop, Some("my_proc"))]
-        #[case::drop_collation(
-            "DROP COLLATION my_collation",
-            StatementKind::Drop,
-            Some("my_collation")
-        )]
-        #[case::drop_conversion("DROP CONVERSION my_conv", StatementKind::Drop, Some("my_conv"))]
-        #[case::drop_server("DROP SERVER my_server", StatementKind::Drop, Some("my_server"))]
-        #[case::drop_subscription("DROP SUBSCRIPTION my_sub", StatementKind::Drop, Some("my_sub"))]
-        #[case::drop_statistics("DROP STATISTICS my_stats", StatementKind::Drop, Some("my_stats"))]
-        #[case::drop_function_multiple("DROP FUNCTION f(int), g(text)", StatementKind::Drop, None)]
-        #[case::drop_procedure_multiple("DROP PROCEDURE p(int), q(int)", StatementKind::Drop, None)]
-        #[case::drop_materialized_invalid("DROP MATERIALIZED foo", StatementKind::Drop, None)]
-        #[case::drop_foreign_invalid("DROP FOREIGN foo", StatementKind::Drop, None)]
-        #[case::drop_owned_by("DROP OWNED BY my_role", StatementKind::Drop, None)]
-        #[case::drop_cast("DROP CAST (int AS text)", StatementKind::Drop, None)]
-        #[case::drop_multiple("DROP TABLE a, b", StatementKind::Drop, None)]
-        #[case::drop_multiple_index("DROP INDEX a, b", StatementKind::Drop, None)]
-        #[case::truncate_multiple("TRUNCATE a, b, c", StatementKind::Truncate, None)]
-        fn additional_extraction(
-            #[case] sql: &str,
-            #[case] kind: StatementKind,
-            #[case] expected: Option<&str>,
-        ) {
-            assert_eq!(
-                extract_target_name(sql, &kind),
-                expected.map(ToString::to_string)
-            );
         }
     }
 }

@@ -1,0 +1,14 @@
+---
+source: src/tests/render_snapshots/confirm_dialogs.rs
+expression: output
+---
+╭ Confirm DELETE: users ───────────────────────────────╮
+│                                                      │
+│ Target                                               │
+│   id: "3"                                            │
+│                                                      │
+│ SQL Preview                                          │
+│   DELETE FROM "public"."users"                       │
+│   WHERE "id" = '3';                                  │
+│                                                      │
+╰ Enter: Confirm │ Esc: Cancel ────────────────────────╯

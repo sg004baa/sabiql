@@ -4,6 +4,7 @@ use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher};
 
 use crate::model::shared::picker::PickerState;
+use crate::model::shared::text_input::TextEdit;
 use crate::update::action::CursorMove;
 
 /// A path that survived fuzzy filtering, with the matched character indices
@@ -88,7 +89,7 @@ impl FilePickerState {
     }
 
     pub fn insert_filter_char(&mut self, ch: char) {
-        self.picker.insert_filter_char(ch);
+        let _ = self.picker.apply_filter_edit(TextEdit::Insert(ch), None);
     }
 
     pub fn insert_filter_str(&mut self, text: &str) {
@@ -96,11 +97,12 @@ impl FilePickerState {
     }
 
     pub fn backspace_filter(&mut self) {
-        self.picker.backspace_filter();
+        let _ = self.picker.apply_filter_edit(TextEdit::Backspace, None);
     }
 
     pub fn move_filter_cursor(&mut self, direction: CursorMove) {
-        self.picker.move_filter_cursor(direction);
+        self.picker
+            .apply_filter_edit(TextEdit::MoveCursor(direction), None);
     }
 
     pub fn select_next(&mut self) {

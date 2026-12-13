@@ -14,15 +14,21 @@
 )]
 
 pub mod adapters;
-pub mod features;
 pub mod shell;
-
-pub use sabiql_app as app;
-pub use sabiql_domain as domain;
-
-pub mod filter_input;
-pub mod sql_highlight;
-pub use sabiql_tui_kit::{event, primitives, theme, tui};
+pub(crate) mod sql_highlight;
+pub use sabiql_tui_kit::{event, theme, tui};
+#[allow(
+    clippy::redundant_pub_crate,
+    reason = "Explicit crate visibility keeps internal UI items compatible with unreachable_pub."
+)]
+pub(crate) mod features;
 
 #[cfg(test)]
 mod event_binding_tests;
+#[allow(
+    clippy::redundant_pub_crate,
+    reason = "Explicit crate visibility keeps internal UI items compatible with unreachable_pub."
+)]
+pub(crate) mod primitives;
+pub(crate) use sabiql_app as app;
+pub(crate) use sabiql_domain as domain;
