@@ -494,40 +494,31 @@ fn display_width_at(result: &QueryResult, row: usize, col: usize) -> Option<usiz
     if result.displays_binary_as_text()
         && let Some(QueryValue::Blob(bytes)) = result.value_at(row, col)
     {
-        return Some(display_width_of_first_line(
-            &String::from_utf8_lossy(bytes),
-            true,
-        ));
+        return Some(escaped_display_width(&String::from_utf8_lossy(bytes)));
     }
     if result.has_typed_values() {
         result.value_at(row, col).map(query_value_display_width)
     } else {
         result
             .display_value_ref_at(row, col)
-            .map(|value| display_width_of_first_line(value.as_ref(), true))
+            .map(|value| escaped_display_width(value.as_ref()))
     }
 }
 fn query_value_display_width(value: &QueryValue) -> usize {
     match value {
         QueryValue::Null => UnicodeWidthStr::width(NULL_LABEL),
         QueryValue::Text(text) if text.is_empty() => UnicodeWidthStr::width(EMPTY_LABEL),
-        QueryValue::Text(value) | QueryValue::SqlLiteral(value) => {
-            display_width_of_first_line(value, true)
-        }
+        QueryValue::Text(value) | QueryValue::SqlLiteral(value) => escaped_display_width(value),
         QueryValue::Blob(bytes) => blob_display_width(bytes),
     }
 }
 
-fn display_width_of_first_line(value: &str, escape_controls: bool) -> usize {
-    value
-        .graphemes(true)
-        .take_while(|grapheme| !grapheme.contains('\n'))
-        .map(|grapheme| display_grapheme_width(grapheme, escape_controls))
-        .sum()
+fn escaped_display_width(value: &str) -> usize {
+    value.graphemes(true).map(display_grapheme_width).sum()
 }
 
-fn display_grapheme_width(value: &str, escape_controls: bool) -> usize {
-    if !escape_controls || !value.chars().any(char::is_control) {
+fn display_grapheme_width(value: &str) -> usize {
+    if !value.chars().any(char::is_control) {
         return UnicodeWidthStr::width(value);
     }
     value
@@ -998,6 +989,24 @@ mod tests {
             assert_eq!(
                 result_cell(&result, 0, 0, 8, &DEFAULT_THEME),
                 Cell::from("abcde...")
+            );
+        }
+
+        #[test]
+        fn binary_preview_column_fits_escaped_line_breaks() {
+            let result = QueryResult::success_with_values(
+                String::new(),
+                vec!["blob_col".into()],
+                vec![vec![QueryValue::Blob(b"line1\nline2\r\nline3".to_vec())]],
+                0,
+                QuerySource::Preview,
+            )
+            .with_binary_text_display();
+
+            let width = calculate_result_ideal_widths(&result)[0];
+            assert_eq!(
+                result_cell(&result, 0, 0, usize::from(width), &DEFAULT_THEME),
+                Cell::from(r"line1\nline2\r\nline3")
             );
         }
 
