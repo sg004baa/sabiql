@@ -1,22 +1,50 @@
-use ratatui::style::Style;
 use ratatui::text::{Line, Span};
+use unicode_width::UnicodeWidthStr;
 
-use crate::primitives::atoms::{key_chip, key_text};
+use crate::primitives::atoms::key_text;
 use crate::theme::ThemePalette;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hint {
+    pub key: String,
+    pub short: &'static str,
+    pub description: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FooterHintItem {
-    key: &'static str,
+    key: String,
     desc: &'static str,
 }
 
 impl FooterHintItem {
-    pub const fn new(key: &'static str, desc: &'static str) -> Self {
-        Self { key, desc }
+    fn new(key: impl Into<String>, desc: &'static str) -> Self {
+        Self {
+            key: key.into(),
+            desc,
+        }
     }
 
-    fn width(self) -> usize {
-        self.key.chars().count() + ": ".chars().count() + self.desc.chars().count()
+    fn width(&self) -> usize {
+        UnicodeWidthStr::width(self.key.as_str()) + 2 + UnicodeWidthStr::width(self.desc)
+    }
+}
+
+impl From<Hint> for FooterHintItem {
+    fn from(hint: Hint) -> Self {
+        Self::new(hint.key, hint.short)
+    }
+}
+
+impl From<&Hint> for FooterHintItem {
+    fn from(hint: &Hint) -> Self {
+        Self::new(hint.key.clone(), hint.short)
+    }
+}
+
+impl From<(String, &'static str)> for FooterHintItem {
+    fn from((key, desc): (String, &'static str)) -> Self {
+        Self::new(key, desc)
     }
 }
 
@@ -57,85 +85,51 @@ impl FooterHintBar {
         }
     }
 
-    #[must_use]
-    pub fn without_item(mut self, key: &str) -> Self {
-        self.items.retain(|item| item.key != key);
-        self
-    }
-
     pub fn line(&self, theme: &ThemePalette) -> Line<'static> {
-        let mut spans = Vec::new();
-
-        spans.push(Span::styled(" ", theme.modal_hint_style()));
+        let mut spans = vec![Span::styled(" ", theme.modal_hint_style())];
         if let Some(prefix) = &self.prefix {
             spans.push(Span::styled(prefix.clone(), theme.modal_hint_style()));
             if !self.items.is_empty() {
                 spans.push(Span::styled(" │ ", theme.modal_hint_style()));
             }
         }
-
         for (i, item) in self.items.iter().enumerate() {
             if i > 0 {
                 spans.push(Span::styled(" │ ", theme.modal_hint_style()));
             }
-            spans.push(key_text(item.key, theme));
+            spans.push(key_text(&item.key, theme));
             spans.push(Span::styled(
                 format!(": {}", item.desc),
                 theme.modal_hint_style(),
             ));
         }
         spans.push(Span::styled(" ", theme.modal_hint_style()));
-
         Line::from(spans)
     }
 
     pub fn width(&self) -> u16 {
         let mut width = 2usize;
         if let Some(prefix) = &self.prefix {
-            width += prefix.chars().count();
+            width += UnicodeWidthStr::width(prefix.as_str());
             if !self.items.is_empty() {
-                width += " │ ".chars().count();
+                width += UnicodeWidthStr::width(" │ ");
             }
         }
-
         width += self
             .items
             .iter()
             .enumerate()
-            .map(|(i, item)| item.width() + if i > 0 { " │ ".chars().count() } else { 0 })
+            .map(|(i, item)| {
+                item.width()
+                    + if i > 0 {
+                        UnicodeWidthStr::width(" │ ")
+                    } else {
+                        0
+                    }
+            })
             .sum::<usize>();
-
         width as u16
     }
-}
-
-pub fn hint_line(hints: &[(&str, &str)], theme: &ThemePalette) -> Line<'static> {
-    let mut spans = Vec::new();
-
-    for (i, (key, desc)) in hints.iter().enumerate() {
-        if i > 0 {
-            spans.push(Span::raw("  "));
-        }
-        spans.push(key_text(key, theme));
-        spans.push(Span::raw(format!(":{desc}")));
-    }
-
-    Line::from(spans)
-}
-
-pub fn chip_hint_line(key: &str, desc: &str, theme: &ThemePalette) -> Line<'static> {
-    let chip = key_chip(key, theme);
-    let padding_len = 15usize.saturating_sub(key.len() + 4);
-
-    Line::from(vec![
-        Span::raw("  "),
-        chip,
-        Span::raw(" ".repeat(padding_len)),
-        Span::styled(
-            desc.to_string(),
-            Style::default().fg(theme.semantic.text.secondary),
-        ),
-    ])
 }
 
 impl From<&str> for FooterHintBar {
@@ -147,4 +141,16 @@ impl From<String> for FooterHintBar {
     fn from(hint: String) -> Self {
         Self::message(hint)
     }
+}
+
+pub fn hint_line(hints: &[(&str, &str)], theme: &ThemePalette) -> Line<'static> {
+    let mut spans = Vec::new();
+    for (i, (key, desc)) in hints.iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::raw("  "));
+        }
+        spans.push(key_text(key, theme));
+        spans.push(Span::raw(format!(":{desc}")));
+    }
+    Line::from(spans)
 }

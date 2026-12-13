@@ -5,6 +5,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
+use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use crate::theme::ThemePalette;
@@ -24,7 +25,7 @@ impl CursorKind {
     }
 }
 
-pub fn cursor_style_for(kind: CursorKind, theme: &ThemePalette) -> Style {
+fn cursor_style_for(kind: CursorKind, theme: &ThemePalette) -> Style {
     match kind {
         CursorKind::Block => theme.block_cursor_style(),
         CursorKind::Insert => theme.insert_cursor_style(),
@@ -60,61 +61,59 @@ pub fn text_cursor_spans_with_kind(
         return vec![];
     }
 
-    let chars: Vec<char> = content.chars().collect();
-    let total = chars.len();
-
-    // Clamp viewport_offset to total length
-    let vp = viewport_offset.min(total);
-
-    // Determine how many chars are visible within the viewport
-    let view_end = vp.saturating_add(visible_width).min(total);
-    let visible: Vec<char> = chars[vp..view_end].to_vec();
-    let cursor_in_view = cursor.checked_sub(vp);
-
+    let block_at_end = matches!(kind, CursorKind::Block) && content.chars().nth(cursor).is_none();
+    let text_width = if block_at_end {
+        visible_width.saturating_sub(1)
+    } else {
+        visible_width
+    };
+    let mut char_index = 0usize;
+    let mut used = 0usize;
+    let mut visible = Vec::new();
+    for grapheme in content.graphemes(true) {
+        let start = char_index;
+        char_index += grapheme.chars().count();
+        if char_index <= viewport_offset {
+            continue;
+        }
+        let next = used.saturating_add(UnicodeWidthStr::width(grapheme));
+        if next > text_width {
+            break;
+        }
+        used = next;
+        visible.push((start, char_index, grapheme));
+    }
     let cursor_style = cursor_style_for(kind, theme);
-
+    let text = |slice: &[(usize, usize, &str)]| slice.iter().map(|g| g.2).collect::<String>();
     match kind {
+        CursorKind::Block if block_at_end => vec![
+            Span::raw(text(&visible)),
+            Span::styled(kind.glyph(), cursor_style),
+        ],
         CursorKind::Block => {
-            if cursor >= total {
-                let text: String = visible.iter().collect();
-                vec![Span::raw(text), Span::styled(kind.glyph(), cursor_style)]
-            } else if let Some(ci) = cursor_in_view.filter(|&i| i < visible.len()) {
-                let before: String = visible[..ci].iter().collect();
-                let cursor_char: String = visible[ci].to_string();
-                let after: String = visible[ci + 1..].iter().collect();
+            if let Some(index) = visible
+                .iter()
+                .position(|&(start, end, _)| start <= cursor && cursor < end)
+            {
                 vec![
-                    Span::raw(before),
-                    Span::styled(cursor_char, cursor_style),
-                    Span::raw(after),
+                    Span::raw(text(&visible[..index])),
+                    Span::styled(visible[index].2.to_string(), cursor_style),
+                    Span::raw(text(&visible[index + 1..])),
                 ]
             } else {
-                let text: String = visible.iter().collect();
-                vec![Span::raw(text)]
+                vec![Span::raw(text(&visible))]
             }
         }
-        CursorKind::Insert => {
-            let _ = cursor_in_view;
-            let _ = cursor_style;
-            let text: String = visible.iter().collect();
-            vec![Span::raw(text)]
-        }
+        CursorKind::Insert => vec![Span::raw(text(&visible))],
     }
 }
 
-pub fn insert_cursor_span(
-    spans: Vec<Span<'static>>,
-    cursor_col: usize,
-    theme: &ThemePalette,
-) -> Vec<Span<'static>> {
-    insert_cursor_span_with_kind(spans, cursor_col, CursorKind::Block, theme)
-}
-
-pub fn insert_cursor_span_with_kind(
-    spans: Vec<Span<'static>>,
+pub fn insert_cursor_span_with_kind<'a>(
+    spans: Vec<Span<'a>>,
     cursor_col: usize,
     kind: CursorKind,
     theme: &ThemePalette,
-) -> Vec<Span<'static>> {
+) -> Vec<Span<'a>> {
     let cursor_style = cursor_style_for(kind, theme);
     let mut output = Vec::new();
     let mut remaining = cursor_col;
@@ -222,6 +221,7 @@ pub fn set_terminal_cursor(
 #[derive(Debug, Clone, Copy)]
 pub struct ModalTextSurface<'a> {
     pub content: &'a str,
+    pub content_line_count: usize,
     pub cursor_row: usize,
     pub cursor_col: usize,
     pub scroll_row: usize,
@@ -231,11 +231,11 @@ pub struct ModalTextSurface<'a> {
     pub current_line_style: Style,
 }
 
-pub fn build_modal_text_surface_lines(
+pub fn build_modal_text_surface_lines<'a>(
     surface: ModalTextSurface<'_>,
-    mut line_spans: Vec<Vec<Span<'static>>>,
+    line_spans: impl IntoIterator<Item = Vec<Span<'a>>>,
     theme: &ThemePalette,
-) -> Vec<Line<'static>> {
+) -> Vec<Line<'a>> {
     let placeholder_span = placeholder_span(surface.cursor_kind, theme);
 
     let mut lines = if surface.content.is_empty() {
@@ -250,17 +250,17 @@ pub fn build_modal_text_surface_lines(
             .style(surface.current_line_style),
         ]
     } else {
-        if let Some(line) = line_spans.get_mut(surface.cursor_row) {
-            let spans = std::mem::take(line);
-            *line =
-                insert_cursor_span_with_kind(spans, surface.cursor_col, surface.cursor_kind, theme);
-        }
-
         line_spans
             .into_iter()
             .enumerate()
             .map(|(row, spans)| {
                 if row == surface.cursor_row {
+                    let spans = insert_cursor_span_with_kind(
+                        spans,
+                        surface.cursor_col,
+                        surface.cursor_kind,
+                        theme,
+                    );
                     Line::from(spans).style(surface.current_line_style)
                 } else {
                     Line::from(spans)
@@ -269,23 +269,55 @@ pub fn build_modal_text_surface_lines(
             .collect()
     };
 
-    if surface.content.ends_with('\n') && surface.cursor_row == surface.content.lines().count() {
+    if surface.content.ends_with('\n') && surface.cursor_row == surface.content_line_count {
         lines.push(Line::from(vec![placeholder_span]).style(surface.current_line_style));
     }
 
     lines
 }
 
+pub fn build_modal_text_surface_lines_at<'a>(
+    surface: ModalTextSurface<'_>,
+    line_spans: Vec<Vec<Span<'a>>>,
+    first_line: usize,
+    theme: &ThemePalette,
+) -> Vec<Line<'a>> {
+    if surface.content.is_empty() && first_line != 0 {
+        return vec![];
+    }
+
+    let window_surface = ModalTextSurface {
+        cursor_row: surface
+            .cursor_row
+            .checked_sub(first_line)
+            .unwrap_or(usize::MAX),
+        content_line_count: surface.content_line_count.saturating_sub(first_line),
+        scroll_row: 0,
+        ..surface
+    };
+    build_modal_text_surface_lines(window_surface, line_spans, theme)
+}
+
 pub fn render_modal_text_surface(
     frame: &mut Frame,
     area: Rect,
     surface: ModalTextSurface<'_>,
-    lines: Vec<Line<'static>>,
+    lines: Vec<Line<'_>>,
+) {
+    render_modal_text_surface_window(frame, area, surface, lines, surface.scroll_row);
+}
+
+pub fn render_modal_text_surface_window(
+    frame: &mut Frame,
+    area: Rect,
+    surface: ModalTextSurface<'_>,
+    lines: Vec<Line<'_>>,
+    paragraph_scroll_row: usize,
 ) {
     frame.render_widget(
         Paragraph::new(lines)
             .wrap(Wrap { trim: false })
-            .scroll((surface.scroll_row as u16, 0))
+            .scroll((paragraph_scroll_row as u16, 0))
             .style(surface.base_style),
         area,
     );
@@ -488,6 +520,22 @@ mod tests {
             }
 
             #[test]
+            fn wide_characters_and_end_cursor_fit_in_cells() {
+                let spans = text_cursor_spans("日本", 2, 1, 3, &DEFAULT_THEME);
+                assert_eq!(spans_to_strings(&spans), vec!["本", " "]);
+                let spans = text_cursor_spans("日本", 0, 0, 1, &DEFAULT_THEME);
+                assert_eq!(spans_to_strings(&spans), vec![""]);
+            }
+
+            #[test]
+            fn joined_emoji_is_rendered_as_one_grapheme() {
+                let spans = text_cursor_spans("👩‍💻", 3, 0, 3, &DEFAULT_THEME);
+                assert_eq!(spans_to_strings(&spans), vec!["👩‍💻", " "]);
+                let spans = text_cursor_spans("👩‍💻x", 1, 1, 2, &DEFAULT_THEME);
+                assert_eq!(spans_to_strings(&spans), vec!["", "👩‍💻", ""]);
+            }
+
+            #[test]
             fn visible_width_one() {
                 let spans = text_cursor_spans("abc", 1, 1, 1, &DEFAULT_THEME);
 
@@ -562,7 +610,8 @@ mod tests {
                 ),
             ];
 
-            let inserted = insert_cursor_span(spans, 2, &DEFAULT_THEME);
+            let inserted =
+                insert_cursor_span_with_kind(spans, 2, CursorKind::Block, &DEFAULT_THEME);
 
             let texts: Vec<String> = inserted.iter().map(|s| s.content.to_string()).collect();
             assert_eq!(texts, vec!["ab", "c", "d", "ef"]);
@@ -597,7 +646,8 @@ mod tests {
                 ),
             ];
 
-            let inserted = insert_cursor_span(spans, 2, &DEFAULT_THEME);
+            let inserted =
+                insert_cursor_span_with_kind(spans, 2, CursorKind::Block, &DEFAULT_THEME);
 
             let texts: Vec<String> = inserted.iter().map(|s| s.content.to_string()).collect();
             assert_eq!(texts, vec!["ab", "c", "d"]);
@@ -624,7 +674,8 @@ mod tests {
                     .add_modifier(Modifier::BOLD),
             )];
 
-            let inserted = insert_cursor_span(spans, 0, &DEFAULT_THEME);
+            let inserted =
+                insert_cursor_span_with_kind(spans, 0, CursorKind::Block, &DEFAULT_THEME);
 
             assert_eq!(inserted[0].content.as_ref(), "a");
             assert_eq!(inserted[0].style.bg, Some(DEFAULT_THEME.semantic.cursor.bg));
@@ -648,7 +699,8 @@ mod tests {
                 ),
             ];
 
-            let inserted = insert_cursor_span(spans, 4, &DEFAULT_THEME);
+            let inserted =
+                insert_cursor_span_with_kind(spans, 4, CursorKind::Block, &DEFAULT_THEME);
 
             let texts: Vec<String> = inserted.iter().map(|s| s.content.to_string()).collect();
             assert_eq!(texts, vec!["ab", "cd", " "]);

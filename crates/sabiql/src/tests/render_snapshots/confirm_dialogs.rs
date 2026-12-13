@@ -12,16 +12,13 @@ fn make_update_preview_with_key(diff: Vec<ColumnDiff>, sql: String, id: &str) ->
         operation: WriteOperation::Update,
         sql,
         target_summary: TargetSummary {
-            schema: "public".to_string(),
             table: "users".to_string(),
             key_values: vec![("id".to_string(), QueryValue::text(id))],
         },
         diff,
         guardrail: GuardrailDecision {
-            risk_level: RiskLevel::Low,
             blocked: false,
             reason: None,
-            target_summary: None,
         },
     }
 }
@@ -56,26 +53,14 @@ fn confirm_dialog() {
 }
 
 #[test]
-fn confirm_dialog_update_preview() {
+fn missing_write_preview_explains_why_confirmation_is_unavailable() {
     let mut state = postgres_connected_state();
     let mut terminal = create_test_terminal();
-
-    let _ = state
-        .session
-        .set_table_detail(fixtures::sample_postgres_table_detail(), 0);
-    state.modal.set_mode(InputMode::ConfirmDialog);
-    state.confirm_dialog.open(
-        "Confirm UPDATE: users",
-        "email: \"bob@example.com\" -> \"new@example.com\"\n\nUPDATE \"public\".\"users\"\nSET \"email\" = 'new@example.com'\nWHERE \"id\" = '2';",
-        ConfirmIntent::ExecuteWrite {
-            sql: "UPDATE \"public\".\"users\"\nSET \"email\" = 'new@example.com'\nWHERE \"id\" = '2';".to_string(),
-            blocked: false,
-        },
-    );
-
-    let output = render_to_string(&mut terminal, &mut state);
-
-    insta::assert_snapshot!(output);
+    open_write_confirm(&mut state, "Confirm UPDATE", "UPDATE users SET id = 1");
+    let output = render_modal_to_string(&mut terminal, &mut state);
+    assert!(output.contains("Write preview is unavailable. Cancel and try again."));
+    assert!(output.contains("Esc: Cancel"));
+    assert!(!output.contains("Enter: Confirm"));
 }
 
 #[test]
@@ -104,20 +89,20 @@ fn confirm_dialog_update_preview_rich() {
     state.modal.set_mode(InputMode::ConfirmDialog);
     state.confirm_dialog.open(
         "Confirm UPDATE: users",
-        "email: \"bob@example.com\" -> \"new@example.com\"",
+        "",
         ConfirmIntent::ExecuteWrite {
             sql,
             blocked: false,
         },
     );
 
-    let output = render_to_string(&mut terminal, &mut state);
+    let output = render_modal_to_string(&mut terminal, &mut state);
 
     insta::assert_snapshot!(output);
 }
 
 #[test]
-fn confirm_dialog_delete_preview_low_risk() {
+fn confirm_dialog_delete_preview() {
     let mut state = postgres_connected_state();
     let mut terminal = create_test_terminal();
 
@@ -130,21 +115,18 @@ fn confirm_dialog_delete_preview_low_risk() {
         operation: WriteOperation::Delete,
         sql: sql.clone(),
         target_summary: TargetSummary {
-            schema: "public".to_string(),
             table: "users".to_string(),
             key_values: vec![("id".to_string(), QueryValue::text("3"))],
         },
         diff: vec![],
         guardrail: GuardrailDecision {
-            risk_level: RiskLevel::Low,
             blocked: false,
             reason: None,
-            target_summary: None,
         },
     });
     open_write_confirm(&mut state, "Confirm DELETE: users", &sql);
 
-    let output = render_to_string(&mut terminal, &mut state);
+    let output = render_modal_to_string(&mut terminal, &mut state);
 
     insta::assert_snapshot!(output);
 }
@@ -182,7 +164,7 @@ fn confirm_dialog_update_preview_long_json() {
         ));
     open_write_confirm(&mut state, "Confirm UPDATE: users", &sql);
 
-    let output = render_to_string(&mut terminal, &mut state);
+    let output = render_modal_to_string(&mut terminal, &mut state);
 
     insta::assert_snapshot!(output);
 }
@@ -226,7 +208,7 @@ fn confirm_dialog_update_preview_json_key_order_normalized() {
         ));
     open_write_confirm(&mut state, "Confirm UPDATE: users", &sql);
 
-    let output = render_to_string(&mut terminal, &mut state);
+    let output = render_modal_to_string(&mut terminal, &mut state);
 
     // Both before and after should show the same key order after normalization
     // (serde_json alphabetical: company_size before industries)
@@ -282,7 +264,7 @@ fn confirm_dialog_update_preview_scrollable() {
         ));
     open_write_confirm(&mut state, "Confirm UPDATE: users", &sql);
 
-    let output = render_to_string(&mut terminal, &mut state);
+    let output = render_modal_to_string(&mut terminal, &mut state);
 
     assert!(
         output.contains("Enter: Confirm │ Esc: Cancel"),
@@ -324,7 +306,7 @@ fn confirm_dialog_update_preview_narrow_terminal() {
         ));
     open_write_confirm(&mut state, "Confirm UPDATE: users", &sql);
 
-    let output = render_to_string(&mut terminal, &mut state);
+    let output = render_modal_to_string(&mut terminal, &mut state);
 
     insta::assert_snapshot!(output);
 }
@@ -361,7 +343,7 @@ fn confirm_dialog_update_preview_multi_column() {
         ));
     open_write_confirm(&mut state, "Confirm UPDATE: users", &sql);
 
-    let output = render_to_string(&mut terminal, &mut state);
+    let output = render_modal_to_string(&mut terminal, &mut state);
 
     insta::assert_snapshot!(output);
 }
@@ -399,7 +381,7 @@ fn confirm_dialog_update_preview_json_structured_diff_with_ellipsis() {
         ));
     open_write_confirm(&mut state, "Confirm UPDATE: users", &sql);
 
-    let output = render_to_string(&mut terminal, &mut state);
+    let output = render_modal_to_string(&mut terminal, &mut state);
 
     assert!(
         output.contains("..."),
@@ -447,7 +429,7 @@ fn confirm_dialog_update_preview_json_and_string_mixed() {
         ));
     open_write_confirm(&mut state, "Confirm UPDATE: users", &sql);
 
-    let output = render_to_string(&mut terminal, &mut state);
+    let output = render_modal_to_string(&mut terminal, &mut state);
 
     insta::assert_snapshot!(output);
 }

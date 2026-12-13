@@ -1,4 +1,5 @@
 mod compare;
+mod confirmation;
 mod explain;
 mod plan_highlight;
 
@@ -6,140 +7,79 @@ use std::time::Instant;
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 use ratatui::symbols::border;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 
 use crate::app::model::app_state::AppState;
 use crate::app::model::shared::engine_feature_profile::EngineFeatureProfile;
-use crate::app::model::shared::settings::KeymapPreset;
+use crate::app::model::shared::render_output::{ExplainLayout, ModalTab, PaneArea};
 use crate::app::model::sql_editor::modal::{SQL_MODAL_HEIGHT_PERCENT, SqlModalStatus, SqlModalTab};
-use crate::app::policy::write::sql_risk::AcknowledgeReason;
-use crate::app::policy::{FeaturePolicy, FeatureRequirement};
-use crate::app::update::input::keybindings::{
-    sql_modal, sql_modal_compare, sql_modal_confirming, sql_modal_normal, sql_modal_plan,
-    sql_modal_plan_explain,
+use crate::app::update::input::keymap::{
+    HintSurface, KeyContext, sql_confirmation_hints, sql_edit_hints, sql_view_hints,
 };
 use crate::primitives::molecules::overlay::{centered_rect, render_scrim};
-use crate::primitives::molecules::{FooterHintBar, render_modal_with_border_color};
+use crate::primitives::molecules::{
+    FooterHintBar, push_modal_tab, render_modal_with_border_color, tab_span,
+};
 use crate::theme::ThemePalette;
 
 mod completion;
 mod editor;
+mod scroll;
 mod status;
 
-pub struct SqlModal;
+pub(crate) struct SqlModal;
 
 impl SqlModal {
-    pub fn render(
+    pub(crate) fn render(
         frame: &mut Frame,
         state: &AppState,
         now: Instant,
         theme: &ThemePalette,
-    ) -> Option<u16> {
-        let is_confirming = matches!(
-            state.sql_modal.status(),
-            SqlModalStatus::ConfirmingHigh { .. } | SqlModalStatus::ConfirmingRisk { .. }
-        );
+        hits: &mut Vec<(ModalTab, PaneArea)>,
+    ) -> Option<ExplainLayout> {
+        let is_confirming = matches!(state.sql_modal.status(), SqlModalStatus::Confirming(_));
         let engine_feature_profile = state.session.active_engine_feature_profile();
-        let feature_policy = FeaturePolicy::new(&engine_feature_profile);
         let active_tab =
             engine_feature_profile.normalize_sql_modal_tab(state.sql_modal.active_tab());
+        let confirmation_hints =
+            sql_confirmation_hints(HintSurface::Border, &KeyContext::from_state(state));
 
-        let (area, inner) = if is_confirming {
-            match state.sql_modal.status() {
-                SqlModalStatus::ConfirmingHigh {
-                    decision,
-                    input,
-                    target_name,
-                } => {
-                    let title = format!(
-                        " SQL \u{2500}\u{2500} \u{26a0} {} ",
-                        decision.risk_level.as_str()
-                    );
-                    let is_match = input.content() == target_name.as_str();
-                    let footer = if is_match {
-                        FooterHintBar::new([
-                            sql_modal_confirming::ENTER_EXECUTE.as_hint(),
-                            sql_modal_confirming::CANCEL_CONFIRM.as_hint(),
-                        ])
-                    } else {
-                        FooterHintBar::new([sql_modal_confirming::CANCEL_CONFIRM.as_hint()])
-                    };
-                    render_modal_with_border_color(
-                        frame,
-                        Constraint::Percentage(80),
-                        Constraint::Percentage(SQL_MODAL_HEIGHT_PERCENT),
-                        &title,
-                        footer,
-                        theme.semantic.status.error,
-                        theme,
-                    )
-                }
-                SqlModalStatus::ConfirmingRisk { reason, .. } => {
-                    let (title, border_color) = match reason {
-                        AcknowledgeReason::UnknownRisk => (
-                            " SQL \u{2500}\u{2500} \u{26a0} UNKNOWN RISK ",
-                            theme.semantic.status.warning,
-                        ),
-                        AcknowledgeReason::TargetNameUnavailable => (
-                            " SQL \u{2500}\u{2500} \u{26a0} HIGH ",
-                            theme.semantic.status.error,
-                        ),
-                        AcknowledgeReason::NonAtomicTransaction => (
-                            " SQL \u{2500}\u{2500} \u{26a0} NON-ATOMIC ",
-                            theme.semantic.status.warning,
-                        ),
-                        AcknowledgeReason::AnalyzeExecution => (
-                            " SQL \u{2500}\u{2500} \u{26a0} LOW RISK ",
-                            theme.semantic.status.warning,
-                        ),
-                    };
-                    render_modal_with_border_color(
-                        frame,
-                        Constraint::Percentage(80),
-                        Constraint::Percentage(SQL_MODAL_HEIGHT_PERCENT),
-                        title,
-                        FooterHintBar::new([
-                            sql_modal_confirming::ENTER_EXECUTE.as_hint(),
-                            sql_modal_confirming::CANCEL_CONFIRM.as_hint(),
-                        ]),
-                        border_color,
-                        theme,
-                    )
-                }
-                _ => unreachable!(),
-            }
+        let (_, inner) = if is_confirming {
+            render_modal_with_border_color(
+                frame,
+                Constraint::Percentage(80),
+                Constraint::Percentage(SQL_MODAL_HEIGHT_PERCENT),
+                " SQL ── ⚠ CONFIRM ",
+                FooterHintBar::new(confirmation_hints.iter()),
+                theme.semantic.status.warning,
+                theme,
+            )
         } else {
             let hint = match state.sql_modal.status() {
-                SqlModalStatus::Editing => Self::editing_hint(state.settings.saved_keymap_preset()),
+                SqlModalStatus::Editing => FooterHintBar::new(sql_edit_hints(
+                    HintSurface::Border,
+                    &KeyContext::from_state(state),
+                )),
                 SqlModalStatus::Running => FooterHintBar::message("Running\u{2026}"),
-                SqlModalStatus::ConfirmingAnalyzeHigh {
-                    input, target_name, ..
-                } => {
-                    let is_match = input.content() == target_name.as_str();
-                    if is_match {
-                        FooterHintBar::new([("Enter", "Confirm"), ("Esc", "Cancel")])
-                    } else {
-                        FooterHintBar::new([("Esc", "Cancel")])
-                    }
+                SqlModalStatus::ConfirmingAnalyze(_) => {
+                    FooterHintBar::new(confirmation_hints.iter())
                 }
-                SqlModalStatus::ConfirmingAnalyzeRisk { .. } => {
-                    FooterHintBar::new([("Enter", "Execute"), ("Esc", "Cancel")])
-                }
-                _ => {
-                    let compare_can_yank = state.explain.can_yank_compare();
-                    Self::border_hint(
-                        active_tab,
-                        compare_can_yank,
-                        &engine_feature_profile,
-                        &feature_policy,
-                        state.settings.saved_keymap_preset(),
-                    )
-                }
+                _ => FooterHintBar::new(sql_view_hints(
+                    HintSurface::Border,
+                    &KeyContext::from_state(state),
+                )),
             };
-            Self::render_modal_with_tabs(frame, active_tab, hint, &engine_feature_profile, theme)
+            Self::render_modal_with_tabs(
+                frame,
+                active_tab,
+                hint,
+                &engine_feature_profile,
+                theme,
+                hits,
+            )
         };
 
         // Add 1-char horizontal padding for breathing room inside the modal
@@ -149,14 +89,7 @@ impl SqlModal {
             ..inner
         };
 
-        let status_height = if matches!(
-            state.sql_modal.status(),
-            SqlModalStatus::ConfirmingHigh { .. } | SqlModalStatus::ConfirmingRisk { .. }
-        ) {
-            3
-        } else {
-            status::status_height(state, content_area.width)
-        };
+        let status_height = status::status_height(state, content_area.width);
 
         let [main_area, separator_area, status_area] = Layout::vertical([
             Constraint::Min(1),
@@ -173,23 +106,33 @@ impl SqlModal {
         );
 
         if is_confirming || active_tab == SqlModalTab::Sql {
-            editor::render_editor(frame, main_area, state, now, theme);
+            let viewport = editor::render_editor(frame, main_area, state, now, theme);
             status::render_status(frame, status_area, state, theme);
 
             if matches!(state.sql_modal.status(), SqlModalStatus::Editing)
                 && state.sql_modal.completion().visible
                 && !state.sql_modal.completion().candidates.is_empty()
             {
-                completion::render_completion_popup(frame, area, main_area, state, theme);
+                completion::render_completion_popup(frame, inner, main_area, state, theme);
+            }
+            if is_confirming {
+                return viewport.map(ExplainLayout::Confirmation);
             }
         } else if active_tab == SqlModalTab::Plan {
-            let plan_viewport_height = explain::render(frame, main_area, state, now, theme);
+            let viewport = explain::render(frame, main_area, state, now, theme);
             status::render_status(frame, status_area, state, theme);
-            return Some(plan_viewport_height);
+            return if matches!(
+                state.sql_modal.status(),
+                SqlModalStatus::ConfirmingAnalyze(_)
+            ) {
+                viewport.map(ExplainLayout::Confirmation)
+            } else {
+                viewport.map(ExplainLayout::Plan)
+            };
         } else {
-            let compare_viewport_height = compare::render(frame, main_area, state, now, theme);
+            let viewport = compare::render(frame, main_area, state, now, theme);
             status::render_status(frame, status_area, state, theme);
-            return Some(compare_viewport_height);
+            return Some(ExplainLayout::Compare(viewport));
         }
 
         None
@@ -201,6 +144,7 @@ impl SqlModal {
         hint: FooterHintBar,
         engine_feature_profile: &EngineFeatureProfile,
         theme: &ThemePalette,
+        hits: &mut Vec<(ModalTab, PaneArea)>,
     ) -> (Rect, Rect) {
         let area = centered_rect(
             frame.area(),
@@ -210,7 +154,19 @@ impl SqlModal {
         render_scrim(frame, theme);
         frame.render_widget(Clear, area);
 
-        let title = Self::build_title_with_tabs(active_tab, engine_feature_profile, theme);
+        let title_area = Rect::new(
+            area.x.saturating_add(1),
+            area.y,
+            area.width.saturating_sub(2),
+            area.height.min(1),
+        );
+        let title = Self::build_title_with_tabs(
+            active_tab,
+            engine_feature_profile,
+            theme,
+            title_area,
+            hits,
+        );
         let block = Block::default()
             .title(title)
             .title_bottom(hint.line(theme))
@@ -228,116 +184,35 @@ impl SqlModal {
         active_tab: SqlModalTab,
         engine_feature_profile: &EngineFeatureProfile,
         theme: &ThemePalette,
+        area: Rect,
+        hits: &mut Vec<(ModalTab, PaneArea)>,
     ) -> Line<'static> {
         let title_style = theme.modal_title_style();
-        let active_style = Style::default()
-            .fg(theme.component.navigation.tab_active)
-            .add_modifier(Modifier::BOLD | Modifier::UNDERLINED);
-        let inactive_style = Style::default().fg(theme.component.navigation.tab_inactive);
-
-        let style_for = |tab: SqlModalTab| {
-            if tab == active_tab {
-                active_style
-            } else {
-                inactive_style
-            }
-        };
         let supported_tabs = engine_feature_profile.supported_sql_modal_tabs();
 
         if supported_tabs.len() == 1 {
             return Line::from(vec![Span::styled(" SQL Editor ", title_style)]);
         }
 
-        let mut spans = vec![
+        let mut line = Line::from(vec![
             Span::styled(" SQL Editor ", title_style),
             Span::styled("\u{2500}\u{2500} ", theme.modal_border_style()),
-        ];
+        ]);
         for tab in supported_tabs {
             let label = match tab {
                 SqlModalTab::Sql => "[SQL]",
                 SqlModalTab::Plan => "[Plan]",
                 SqlModalTab::Compare => "[Compare]",
             };
-            spans.push(Span::styled(label, style_for(*tab)));
-            spans.push(Span::raw(" "));
+            push_modal_tab(
+                &mut line,
+                area,
+                hits,
+                ModalTab::Sql(*tab),
+                tab_span(label, *tab == active_tab, theme),
+            );
+            line.push_span(Span::raw(" "));
         }
-        Line::from(spans)
-    }
-
-    fn border_hint(
-        tab: SqlModalTab,
-        compare_can_yank: bool,
-        engine_feature_profile: &EngineFeatureProfile,
-        feature_policy: &FeaturePolicy,
-        keymap_preset: KeymapPreset,
-    ) -> FooterHintBar {
-        match tab {
-            SqlModalTab::Sql if engine_feature_profile.supported_sql_modal_tabs().len() == 1 => {
-                if feature_policy.is_enabled(FeatureRequirement::Explain) {
-                    FooterHintBar::new([
-                        sql_modal_normal::RUN.as_hint(),
-                        sql_modal_plan_explain(keymap_preset).as_hint(),
-                        sql_modal_normal::ENTER_INSERT.as_hint(),
-                        sql_modal_normal::CLOSE.as_hint(),
-                    ])
-                } else {
-                    FooterHintBar::new([
-                        sql_modal_normal::RUN.as_hint(),
-                        sql_modal_normal::ENTER_INSERT.as_hint(),
-                        sql_modal_normal::CLOSE.as_hint(),
-                    ])
-                }
-            }
-            SqlModalTab::Plan => FooterHintBar::new([
-                sql_modal_plan::YANK.as_hint(),
-                ("Tab/⇧Tab", sql_modal_plan::TAB.as_hint().1),
-                sql_modal_plan::CLOSE.as_hint(),
-            ]),
-            SqlModalTab::Compare => {
-                let mut hints = Vec::new();
-                if feature_policy.is_enabled(FeatureRequirement::PlanComparison) {
-                    hints.push(sql_modal_compare::EDIT_QUERY.as_hint());
-                }
-                if compare_can_yank {
-                    hints.push(sql_modal_compare::YANK.as_hint());
-                }
-                hints.extend([
-                    ("Tab/⇧Tab", sql_modal_compare::TAB.as_hint().1),
-                    sql_modal_compare::CLOSE.as_hint(),
-                ]);
-                FooterHintBar::new(hints)
-            }
-            SqlModalTab::Sql => {
-                if feature_policy.is_enabled(FeatureRequirement::Explain) {
-                    FooterHintBar::new([
-                        sql_modal_normal::RUN.as_hint(),
-                        sql_modal_plan_explain(keymap_preset).as_hint(),
-                        sql_modal_normal::ENTER_INSERT.as_hint(),
-                        ("Tab/⇧Tab", sql_modal_plan::TAB.as_hint().1),
-                        sql_modal_normal::CLOSE.as_hint(),
-                    ])
-                } else {
-                    FooterHintBar::new([
-                        sql_modal_normal::RUN.as_hint(),
-                        sql_modal_normal::ENTER_INSERT.as_hint(),
-                        ("Tab/⇧Tab", sql_modal_plan::TAB.as_hint().1),
-                        sql_modal_normal::CLOSE.as_hint(),
-                    ])
-                }
-            }
-        }
-    }
-
-    fn editing_hint(keymap_preset: KeymapPreset) -> FooterHintBar {
-        let mut hints = vec![
-            sql_modal::RUN.as_hint(),
-            sql_modal::EXTERNAL_EDITOR.as_hint(),
-            sql_modal::CLEAR.as_hint(),
-        ];
-        if keymap_preset == KeymapPreset::Default {
-            hints.push(sql_modal::QUERY_HISTORY.as_hint());
-        }
-        hints.push(sql_modal::ESC_NORMAL.as_hint());
-        FooterHintBar::new(hints)
+        line
     }
 }

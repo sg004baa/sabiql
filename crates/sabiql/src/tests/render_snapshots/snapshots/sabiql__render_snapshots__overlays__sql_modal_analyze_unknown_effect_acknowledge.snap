@@ -1,0 +1,35 @@
+---
+source: src/tests/render_snapshots/overlays.rs
+expression: output
+---
+╭ SQL Editor ── [SQL] [Plan] [Compare] ────────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                                                                  │
+│  ⚠ EXPLAIN ANALYZE                                                                                                               │
+│                                                                                                                                  │
+│  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────  │
+│                                                                                                                                  │
+│  EXPLAIN ANALYZE executes the statement.                                                                                         │
+│  The effects are unknown; review the SQL before executing.                                                                       │
+│                                                                                                                                  │
+│   MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE                                                                   │
+│                                                                                                                                  │
+│                                                                                                                                  │
+│                                                                                                                                  │
+│                                                                                                                                  │
+│                                                                                                                                  │
+│                                                                                                                                  │
+│                                                                                                                                  │
+│                                                                                                                                  │
+│                                                                                                                                  │
+│                                                                                                                                  │
+│                                                                                                                                  │
+│                                                                                                                                  │
+│                                                                                                                                  │
+│                                                                                                                                  │
+│                                                                                                                                  │
+│                                                                                                                                  │
+│                                                                                                                                  │
+│                                                                                                                                  │
+│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│  [CONFIRM]                                                                                                      Execute ANALYZE  │
+╰ y: Execute │ Esc: Back │ ↓/↑: Scroll ────────────────────────────────────────────────────────────────────────────────────────────╯

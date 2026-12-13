@@ -1,12 +1,10 @@
 mod classifier;
-mod export;
 mod lexer;
 mod side_effect;
 pub(crate) mod sql;
 mod target;
 mod transaction;
 
-pub use export::{MySqlExportPlan, mysql_export_plan};
 pub use sql::{
     build_bulk_delete_sql, build_explain_analyze_sql, build_explain_sql, build_update_sql,
 };
@@ -49,6 +47,7 @@ pub struct MySqlStatement {
     sql: String,
     kind: MySqlStatementKind,
     on_duplicate_key_update: bool,
+    may_limit_rows: bool,
     target: Option<String>,
     target_database: Option<String>,
 }
@@ -66,8 +65,8 @@ impl MySqlStatement {
         self.on_duplicate_key_update
     }
 
-    pub fn target(&self) -> Option<&str> {
-        self.target.as_deref()
+    pub fn may_limit_rows(&self) -> bool {
+        self.may_limit_rows
     }
 }
 
@@ -99,6 +98,10 @@ pub fn classify_mysql_statement(sql: &str) -> Result<MySqlStatement, MySqlLexErr
         sql: sql.to_string(),
         on_duplicate_key_update: matches!(kind, MySqlStatementKind::Insert)
             && classifier::has_on_duplicate_key_update(&tokens),
+        may_limit_rows: tokens.iter().any(|token| {
+            token.depth == 0
+                && matches!(&token.kind, TokenKind::Word(word) if matches!(word.as_str(), "LIMIT" | "PARTITION"))
+        }),
         kind,
         target,
         target_database,
@@ -206,13 +209,6 @@ pub fn classify_mysql_multi_statement_with_lower_case_table_names(
         lower_case_table_names,
     )?;
     Ok(classified)
-}
-
-pub fn validate_mysql_statements(
-    statements: &[MySqlStatement],
-    selected_database: Option<&str>,
-) -> Result<(), String> {
-    validate_mysql_statements_with_lower_case_table_names(statements, selected_database, 0)
 }
 
 pub fn validate_mysql_statements_with_lower_case_table_names(
@@ -565,13 +561,7 @@ mod tests {
 
             assert_eq!(statements.len(), 1);
             assert_eq!(statements[0].kind(), &MySqlStatementKind::Replace);
-            assert_eq!(statements[0].target(), Some("items"));
-        }
-
-        #[test]
-        fn preserves_mysql_split_errors_for_callers() {
-            assert!(classify_mysql_multi_statement("SELECT 'unfinished", Some("app")).is_err());
-            assert!(classify_mysql_multi_statement("SELECT 1 /* unfinished", Some("app")).is_err());
+            assert_eq!(statements[0].target.as_deref(), Some("items"));
         }
 
         #[test]

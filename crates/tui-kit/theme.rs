@@ -6,7 +6,6 @@ use crate::theme_id::ThemeId;
 pub enum StatusTone {
     Success,
     Error,
-    Warning,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,7 +45,6 @@ pub struct StatusTokens {
     pub error: Color,
     pub warning: Color,
     pub pending: Color,
-    pub medium_risk: Color,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -168,7 +166,6 @@ impl ThemePalette {
         let color = match tone {
             StatusTone::Success => self.semantic.status.success,
             StatusTone::Error => self.semantic.status.error,
-            StatusTone::Warning => self.semantic.status.warning,
         };
         Style::default().fg(color)
     }
@@ -204,7 +201,6 @@ pub const DEFAULT_THEME: ThemePalette = ThemePalette {
             error: Color::Rgb(0xc4, 0x74, 0x6e),
             warning: Color::Rgb(0xe0, 0xaf, 0x68),
             pending: Color::Rgb(0xd4, 0xa0, 0x60),
-            medium_risk: Color::Rgb(0xd4, 0x70, 0x50),
         },
         cursor: CursorTokens {
             fg: Color::White,
@@ -278,7 +274,6 @@ pub const LIGHT_THEME: ThemePalette = ThemePalette {
             error: Color::Rgb(0xb3, 0x26, 0x1e),
             warning: Color::Rgb(0x9b, 0x68, 0x1f),
             pending: Color::Rgb(0x9a, 0x63, 0x23),
-            medium_risk: Color::Rgb(0xb4, 0x54, 0x32),
         },
         cursor: CursorTokens {
             fg: Color::Rgb(0x0f, 0x7f, 0x72),
@@ -381,9 +376,9 @@ mod tests {
 
     #[test]
     fn status_style_uses_requested_tone() {
-        let style = DEFAULT_THEME.status_style(StatusTone::Warning);
+        let style = DEFAULT_THEME.status_style(StatusTone::Error);
 
-        assert_eq!(style.fg, Some(DEFAULT_THEME.semantic.status.warning));
+        assert_eq!(style.fg, Some(DEFAULT_THEME.semantic.status.error));
     }
 
     #[test]

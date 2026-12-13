@@ -1,8 +1,14 @@
 use crate::domain::{DatabaseType, TableKind, TableKindInfo, TableSummary};
 use crate::model::shared::ui_state::text_display_width;
 
-pub fn table_display_name(database_type: DatabaseType, schema: &str, name: &str) -> String {
+pub fn table_display_name(
+    database_type: DatabaseType,
+    active_database: Option<&str>,
+    schema: &str,
+    name: &str,
+) -> String {
     match database_type {
+        DatabaseType::MySQL if active_database.is_none() => format!("{schema}.{name}"),
         DatabaseType::MySQL | DatabaseType::SQLite => name.to_string(),
         DatabaseType::PostgreSQL => format!("{schema}.{name}"),
     }
@@ -66,31 +72,48 @@ fn explorer_kind_suffix(kind_info: &TableKindInfo) -> Option<String> {
     Some(format!(" [{}]", parts.join("+")))
 }
 
-pub fn explorer_table_label(summary: &TableSummary, database_type: DatabaseType) -> String {
-    let mut label = if database_type == DatabaseType::SQLite {
-        summary.name.clone()
-    } else {
-        table_display_name(database_type, &summary.schema, &summary.name)
-    };
-    if database_type != DatabaseType::SQLite
-        && let Some(suffix) = explorer_kind_suffix(&summary.kind_info)
-    {
-        label.push_str(&suffix);
+pub fn explorer_table_label(
+    summary: &TableSummary,
+    database_type: DatabaseType,
+    active_database: Option<&str>,
+) -> String {
+    match database_type {
+        DatabaseType::SQLite => summary.name.clone(),
+        DatabaseType::PostgreSQL | DatabaseType::MySQL => {
+            let mut label = table_display_name(
+                database_type,
+                active_database,
+                &summary.schema,
+                &summary.name,
+            );
+            if let Some(suffix) = explorer_kind_suffix(&summary.kind_info) {
+                label.push_str(&suffix);
+            }
+            label
+        }
     }
-    label
 }
 
-pub fn explorer_table_label_width(summary: &TableSummary, database_type: DatabaseType) -> usize {
-    text_display_width(&explorer_table_label(summary, database_type))
+pub fn explorer_table_label_width(
+    summary: &TableSummary,
+    database_type: DatabaseType,
+    active_database: Option<&str>,
+) -> usize {
+    text_display_width(&explorer_table_label(
+        summary,
+        database_type,
+        active_database,
+    ))
 }
 
 pub fn max_explorer_table_label_width<'a>(
     summaries: impl IntoIterator<Item = &'a TableSummary>,
     database_type: DatabaseType,
+    active_database: Option<&str>,
 ) -> usize {
     summaries
         .into_iter()
-        .map(|summary| explorer_table_label_width(summary, database_type))
+        .map(|summary| explorer_table_label_width(summary, database_type, active_database))
         .max()
         .unwrap_or(0)
 }
@@ -125,17 +148,17 @@ mod tests {
 
     #[test]
     fn sqlite_explorer_shows_table_name_without_schema() {
-        let summary = TableSummary::new("main".to_string(), "users".to_string(), None, false);
+        let summary = TableSummary::new("main".to_string(), "users".to_string(), None);
 
         assert_eq!(
-            explorer_table_label(&summary, DatabaseType::SQLite),
+            explorer_table_label(&summary, DatabaseType::SQLite, None),
             "users"
         );
     }
 
     #[test]
     fn sqlite_explorer_hides_virtual_table_suffix_but_inspector_keeps_kind() {
-        let summary = TableSummary::new("main".to_string(), "notes_fts".to_string(), None, false)
+        let summary = TableSummary::new("main".to_string(), "notes_fts".to_string(), None)
             .with_kind_info(TableKindInfo {
                 kind: TableKind::Virtual,
                 virtual_module: Some("fts5".to_string()),
@@ -143,7 +166,7 @@ mod tests {
             });
 
         assert_eq!(
-            explorer_table_label(&summary, DatabaseType::SQLite),
+            explorer_table_label(&summary, DatabaseType::SQLite, None),
             "notes_fts"
         );
         assert_eq!(
@@ -154,7 +177,7 @@ mod tests {
 
     #[test]
     fn sqlite_explorer_hides_table_flags_but_inspector_keeps_flags() {
-        let summary = TableSummary::new("main".to_string(), "settings".to_string(), None, false)
+        let summary = TableSummary::new("main".to_string(), "settings".to_string(), None)
             .with_kind_info(TableKindInfo {
                 is_strict: true,
                 without_rowid: true,
@@ -162,7 +185,7 @@ mod tests {
             });
 
         assert_eq!(
-            explorer_table_label(&summary, DatabaseType::SQLite),
+            explorer_table_label(&summary, DatabaseType::SQLite, None),
             "settings"
         );
         assert_eq!(
@@ -173,15 +196,14 @@ mod tests {
 
     #[test]
     fn sqlite_explorer_hides_view_suffix_but_inspector_keeps_kind() {
-        let summary =
-            TableSummary::new("main".to_string(), "active_users".to_string(), None, false)
-                .with_kind_info(TableKindInfo {
-                    kind: TableKind::View,
-                    ..TableKindInfo::default()
-                });
+        let summary = TableSummary::new("main".to_string(), "active_users".to_string(), None)
+            .with_kind_info(TableKindInfo {
+                kind: TableKind::View,
+                ..TableKindInfo::default()
+            });
 
         assert_eq!(
-            explorer_table_label(&summary, DatabaseType::SQLite),
+            explorer_table_label(&summary, DatabaseType::SQLite, None),
             "active_users"
         );
         assert_eq!(inspector_kind_label(&summary.kind_info), "View");
@@ -189,29 +211,36 @@ mod tests {
 
     #[test]
     fn mysql_table_display_omits_database() {
-        let summary = TableSummary::new("app".to_string(), "users".to_string(), None, false);
+        let summary = TableSummary::new("app".to_string(), "users".to_string(), None);
 
-        assert_eq!(explorer_table_label(&summary, DatabaseType::MySQL), "users");
         assert_eq!(
-            table_display_name(DatabaseType::SQLite, "main", "users"),
+            explorer_table_label(&summary, DatabaseType::MySQL, Some("app")),
             "users"
         );
         assert_eq!(
-            explorer_table_label(&summary, DatabaseType::PostgreSQL),
+            explorer_table_label(&summary, DatabaseType::MySQL, None),
+            "app.users"
+        );
+        assert_eq!(
+            table_display_name(DatabaseType::SQLite, None, "main", "users"),
+            "users"
+        );
+        assert_eq!(
+            explorer_table_label(&summary, DatabaseType::PostgreSQL, Some("app")),
             "app.users"
         );
     }
 
     #[test]
     fn mysql_view_keeps_explorer_kind_suffix() {
-        let summary = TableSummary::new("app".to_string(), "active_users".to_string(), None, false)
+        let summary = TableSummary::new("app".to_string(), "active_users".to_string(), None)
             .with_kind_info(TableKindInfo {
                 kind: TableKind::View,
                 ..TableKindInfo::default()
             });
 
         assert_eq!(
-            explorer_table_label(&summary, DatabaseType::MySQL),
+            explorer_table_label(&summary, DatabaseType::MySQL, Some("app")),
             "active_users [view]"
         );
     }

@@ -3,7 +3,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::input::{Key, KeyCombo, Modifiers};
 
 pub fn translate(event: KeyEvent) -> KeyCombo {
-    let key = match event.code {
+    let mut key = match event.code {
         KeyCode::Char(c) => Key::Char(c),
         KeyCode::Enter => Key::Enter,
         KeyCode::Esc => Key::Esc,
@@ -28,6 +28,14 @@ pub fn translate(event: KeyEvent) -> KeyCombo {
     // flag to prevent double-encoding (e.g. Kitty sends 'G' + SHIFT).
     let raw_shift = event.modifiers.contains(KeyModifiers::SHIFT);
     let shift = match key {
+        Key::BackTab => true,
+        Key::Char('D')
+            if event.modifiers.contains(KeyModifiers::CONTROL)
+                && !event.modifiers.contains(KeyModifiers::ALT) =>
+        {
+            key = Key::Char('d');
+            true
+        }
         Key::Char(c) if c.is_ascii_uppercase() => false,
         _ => raw_shift,
     };
@@ -66,6 +74,17 @@ mod tests {
     }
 
     #[test]
+    fn ctrl_shift_d_encodings_translate_to_the_same_combo() {
+        let lower = KeyEvent::new(
+            KeyCode::Char('d'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+        );
+        let upper = KeyEvent::new(KeyCode::Char('D'), KeyModifiers::CONTROL);
+        assert_eq!(translate(lower), KeyCombo::ctrl_shift(Key::Char('d')));
+        assert_eq!(translate(upper), translate(lower));
+    }
+
+    #[test]
     fn alt_enter_translates_to_alt_modifier() {
         let event = KeyEvent::new(KeyCode::Enter, KeyModifiers::ALT);
 
@@ -87,6 +106,13 @@ mod tests {
                 modifiers: Modifiers::SHIFT,
             }
         );
+    }
+
+    #[test]
+    fn backtab_without_shift_normalizes_to_shift_backtab() {
+        let event = KeyEvent::new(KeyCode::BackTab, KeyModifiers::NONE);
+
+        assert_eq!(translate(event), KeyCombo::shift(Key::BackTab));
     }
 
     #[test]
@@ -161,7 +187,7 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_shift_uppercase_d_normalizes_to_ctrl_uppercase_d_without_shift() {
+    fn ctrl_shift_uppercase_d_normalizes_to_ctrl_shift_lowercase_d() {
         let event = KeyEvent::new(
             KeyCode::Char('D'),
             KeyModifiers::CONTROL | KeyModifiers::SHIFT,
@@ -169,7 +195,7 @@ mod tests {
 
         let combo = translate(event);
 
-        assert_eq!(combo, KeyCombo::ctrl(Key::Char('D')));
+        assert_eq!(combo, KeyCombo::ctrl_shift(Key::Char('d')));
     }
 
     #[test]

@@ -5,18 +5,26 @@ use crate::app::model::app_state::AppState;
 use crate::app::model::shared::confirm_dialog::ConfirmIntent;
 use crate::app::model::shared::render_output::ConfirmPreviewLayout;
 use crate::app::policy::json::json_diff::JsonDiffLine;
-use crate::app::policy::write::write_guardrails::{RiskLevel, WriteOperation};
+use crate::app::policy::write::write_guardrails::WriteOperation;
 use crate::app::policy::write::write_update::escape_preview_value;
+use crate::app::update::input::keymap::{HintSurface, KeyContext, confirm_hints};
 use crate::domain::{DatabaseType, QueryValue};
+use crate::primitives::atoms::highlight_sql;
 use crate::primitives::molecules::{FooterHintBar, render_modal, render_modal_with_border_color};
 use crate::primitives::utils::text_utils::wrapped_line_count;
-use crate::sql_highlight::highlight_sql;
 use crate::theme::ThemePalette;
 
-pub struct ConfirmDialog;
+pub(crate) struct ConfirmDialog;
 
 impl ConfirmDialog {
-    pub fn render(
+    fn hint_bar(state: &AppState) -> FooterHintBar {
+        FooterHintBar::new(confirm_hints(
+            HintSurface::Border,
+            &KeyContext::from_state(state),
+        ))
+    }
+
+    pub(crate) fn render(
         frame: &mut Frame,
         state: &AppState,
         theme: &ThemePalette,
@@ -42,12 +50,16 @@ impl ConfirmDialog {
         theme: &ThemePalette,
     ) -> ConfirmPreviewLayout {
         let dialog = &state.confirm_dialog;
-        let hint = FooterHintBar::new([("Enter", "Confirm"), ("Esc", "Cancel")]);
+        let hint = Self::hint_bar(state);
+        let message = if matches!(dialog.intent(), Some(ConfirmIntent::ExecuteWrite { .. })) {
+            "Write preview is unavailable. Cancel and try again."
+        } else {
+            dialog.message()
+        };
 
         let full_area = frame.area();
         let max_modal_width = full_area.width.saturating_sub(2).max(20);
-        let message_max_line = dialog
-            .message()
+        let message_max_line = message
             .lines()
             .map(|line| line.chars().count() as u16)
             .max()
@@ -59,7 +71,7 @@ impl ConfirmDialog {
         let modal_width = preferred_width.min(max_modal_width);
 
         let message_width = modal_width.saturating_sub(4).max(1);
-        let message_height = wrapped_line_count(dialog.message(), message_width);
+        let message_height = wrapped_line_count(message, message_width);
         let max_modal_height = full_area.height.saturating_sub(2).max(6);
         let modal_height = (message_height + 2).clamp(6, max_modal_height);
 
@@ -87,7 +99,7 @@ impl ConfirmDialog {
             };
 
         let inner = modal_inner.inner(Margin::new(1, 0));
-        let message_para = Paragraph::new(dialog.message().to_owned())
+        let message_para = Paragraph::new(message.to_owned())
             .style(Style::default().fg(theme.semantic.text.primary))
             .alignment(Alignment::Left)
             .wrap(Wrap { trim: false });
@@ -109,29 +121,40 @@ impl ConfirmDialog {
             .pending_write_preview()
             .expect("write preview must be set");
 
-        let border_color = risk_color(theme, preview.guardrail.risk_level);
-        let blocked = preview.guardrail.blocked;
         let title = format!(" {} ", state.confirm_dialog.title());
 
         let mut content_lines: Vec<Line> = Vec::new();
 
-        let risk_label = match preview.guardrail.risk_level {
-            RiskLevel::Low => "✓ LOW RISK".to_string(),
-            RiskLevel::Medium => "⚠ MEDIUM RISK: Multiple rows may be affected".to_string(),
-            RiskLevel::High => format!(
-                "⚠ HIGH RISK: {}",
+        if preview.guardrail.blocked {
+            let reason = format!(
+                "Execution blocked: {}",
                 preview
                     .guardrail
                     .reason
                     .as_deref()
-                    .unwrap_or("Execution is blocked")
-            ),
-        };
-        content_lines.push(Line::from(Span::styled(
-            risk_label,
-            Style::default().fg(border_color),
-        )));
-        content_lines.push(Line::from(""));
+                    .unwrap_or("Write operation is unavailable")
+            );
+            content_lines.push(Line::from(Span::styled(
+                reason,
+                Style::default().fg(theme.semantic.status.error),
+            )));
+            content_lines.push(Line::from(""));
+        }
+        if matches!(preview.operation, WriteOperation::Update)
+            && preview.diff.iter().any(|diff| {
+                preview
+                    .target_summary
+                    .key_values
+                    .iter()
+                    .any(|(column, _)| *column == diff.column)
+            })
+        {
+            content_lines.push(Line::from(Span::styled(
+                "Changing a primary key can affect references or conflict with existing rows.",
+                Style::default().fg(theme.semantic.status.warning),
+            )));
+            content_lines.push(Line::from(""));
+        }
 
         match preview.operation {
             WriteOperation::Update => {
@@ -225,19 +248,14 @@ impl ConfirmDialog {
         // +4 = border top/bottom (2) + vertical padding (2)
         let modal_height = (wrapped_height + 4).clamp(min_modal_height, max_modal_height);
 
-        let hint = if blocked {
-            FooterHintBar::new([("Esc", "Cancel")])
-        } else {
-            FooterHintBar::new([("Enter", "Confirm"), ("Esc", "Cancel")])
-        };
+        let hint = Self::hint_bar(state);
 
-        let (_, modal_inner) = render_modal_with_border_color(
+        let (_, modal_inner) = render_modal(
             frame,
             Constraint::Length(modal_width),
             Constraint::Length(modal_height),
             &title,
             hint,
-            border_color,
             theme,
         );
 
@@ -325,13 +343,5 @@ impl ConfirmDialog {
             .into_iter()
             .next()
             .unwrap_or_else(|| Line::from(""))
-    }
-}
-
-fn risk_color(theme: &ThemePalette, level: RiskLevel) -> Color {
-    match level {
-        RiskLevel::Low => theme.semantic.status.warning,
-        RiskLevel::Medium => theme.semantic.status.medium_risk,
-        RiskLevel::High => theme.semantic.status.error,
     }
 }

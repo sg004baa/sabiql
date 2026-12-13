@@ -16,10 +16,11 @@ test-support = []
 color-eyre.workspace = true
 crossterm.workspace = true
 futures.workspace = true
-ratatui.workspace = true
+ratatui = { workspace = true, features = ["unstable-rendered-line-info"] }
 tokio.workspace = true
 tokio-util.workspace = true
 unicode-width.workspace = true
+unicode-segmentation.workspace = true
 
 [dev-dependencies]
 rstest.workspace = true

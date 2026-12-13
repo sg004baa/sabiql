@@ -9,10 +9,10 @@ use crate::app::model::browse::generate_sql::GenerateSqlKind;
 use crate::primitives::molecules::render_modal;
 use crate::theme::ThemePalette;
 
-pub struct GenerateSqlMenu;
+pub(crate) struct GenerateSqlMenu;
 
 impl GenerateSqlMenu {
-    pub fn render(frame: &mut Frame, state: &AppState, theme: &ThemePalette) {
+    pub(crate) fn render(frame: &mut Frame, state: &AppState, theme: &ThemePalette) {
         let (_, inner) = render_modal(
             frame,
             Constraint::Percentage(40),
@@ -26,7 +26,7 @@ impl GenerateSqlMenu {
             .iter()
             .enumerate()
             .map(|(index, kind)| {
-                let style = if index == state.ui.generate_sql_menu.selected() {
+                let style = if index == state.ui.table_picker().selected() {
                     theme.picker_selected_style()
                 } else {
                     Style::default().fg(theme.semantic.text.secondary)

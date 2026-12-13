@@ -1,3 +1,4 @@
+use crate::domain::connection::MySqlConnectionConfig;
 use std::ffi::OsStr;
 use std::time::Duration;
 
@@ -9,7 +10,7 @@ use super::super::{
         MYSQL_QUERY_TIMEOUT, MySqlMetadataSession, MySqlResultSet,
         validate_mysql_multi_query_with_lower_case_table_names,
     },
-    dsn::{map_mysql_tls_failure, parse_and_validate_mysql_dsn},
+    dsn::{NormalizedMySqlConfig, map_mysql_tls_failure},
     option_file::MySqlOptionFile,
     sql::{
         PREVIEW_COLUMN_METADATA_RESULT_COLUMNS, build_preview_query, preview_columns_query,
@@ -18,7 +19,7 @@ use super::super::{
 };
 use super::catalog::{
     MySqlColumnMetadata, column_from_metadata, parse_preview_columns_for_table, primary_key_names,
-    validate_selected_schema_name,
+    selected_database, validate_selected_schema_name,
 };
 
 #[derive(Debug, Clone)]
@@ -41,14 +42,14 @@ pub(in crate::adapters::mysql) struct PreviewExecution {
 }
 
 pub(in crate::adapters::mysql) async fn execute_preview(
-    dsn: &str,
+    config: &MySqlConnectionConfig,
     schema: &str,
     table: &str,
     limit: usize,
     offset: usize,
 ) -> Result<PreviewExecution, DbOperationError> {
     execute_preview_with_program(
-        dsn,
+        config,
         schema,
         table,
         limit,
@@ -60,7 +61,7 @@ pub(in crate::adapters::mysql) async fn execute_preview(
 }
 
 async fn execute_preview_with_program(
-    dsn: &str,
+    config: &MySqlConnectionConfig,
     schema: &str,
     table: &str,
     limit: usize,
@@ -68,15 +69,11 @@ async fn execute_preview_with_program(
     program: &OsStr,
     timeout: Duration,
 ) -> Result<PreviewExecution, DbOperationError> {
-    let mut target = parse_and_validate_mysql_dsn(dsn)?;
-    // A table operation has an explicit schema even when the connection itself
-    // is server-wide. Bind this process so DATABASE(), key discovery, and
-    // SHOW CREATE all describe that table's database.
-    target.database.get_or_insert_with(|| schema.to_string());
-    let database = target
-        .database
-        .as_deref()
-        .expect("table database is selected");
+    let mut target = NormalizedMySqlConfig::new(config)?;
+    if target.database.is_none() {
+        target.database = Some(schema.to_string());
+    }
+    let database = selected_database(&target)?;
     let option_file = MySqlOptionFile::create(&target)?;
     let mut session = MySqlMetadataSession::spawn_with_program(program, option_file)?;
     let result = tokio::time::timeout(
@@ -169,7 +166,7 @@ fn preview_metadata_from_columns(
         .cloned()
         .collect::<Vec<_>>();
     if visible_columns.is_empty() {
-        return Err(DbOperationError::MetadataParseFailed(format!(
+        return Err(DbOperationError::QueryFailed(format!(
             "MySQL object has no visible columns: {schema}.{table}"
         )));
     }
@@ -211,12 +208,12 @@ pub(in crate::adapters::mysql) fn convert_preview_values_with_binary_charset(
                 identity: (!identity_columns.is_empty()).then(Vec::new),
             });
         }
-        return Err(DbOperationError::MetadataParseFailed(
+        return Err(DbOperationError::QueryFailed(
             "MySQL preview returned an unexpected column count".to_string(),
         ));
     }
     if result_columns != expected_columns {
-        return Err(DbOperationError::MetadataParseFailed(
+        return Err(DbOperationError::QueryFailed(
             "MySQL preview returned unexpected columns".to_string(),
         ));
     }
@@ -224,7 +221,7 @@ pub(in crate::adapters::mysql) fn convert_preview_values_with_binary_charset(
         .into_iter()
         .map(|row| {
             if row.len() != expected_columns.len() {
-                return Err(DbOperationError::MetadataParseFailed(
+                return Err(DbOperationError::QueryFailed(
                     "MySQL preview returned an unexpected row width".to_string(),
                 ));
             }
@@ -399,6 +396,8 @@ mod tests {
     use std::path::PathBuf;
 
     use super::super::super::metadata_test_support::column;
+    #[cfg(unix)]
+    use super::super::test_support::connection_config;
     use super::super::test_support::result;
     use super::*;
 
@@ -504,7 +503,7 @@ done
     async fn preview_metadata_and_rows_share_one_mysql_session() {
         let (_directory, program, log_path) = fake_preview_mysql(false, false);
         let execution = execute_preview_with_program(
-            "mysql://preview:secret@localhost:3306/sabiql_test",
+            &connection_config("preview", "secret", "sabiql_test"),
             "sabiql_test",
             "items",
             2,
@@ -585,7 +584,7 @@ done
     async fn preview_metadata_failure_never_sends_user_select() {
         let (_directory, program, log_path) = fake_preview_mysql(true, false);
         let result = execute_preview_with_program(
-            "mysql://preview:secret@localhost:3306/sabiql_test",
+            &connection_config("preview", "secret", "sabiql_test"),
             "sabiql_test",
             "items",
             2,
@@ -595,10 +594,7 @@ done
         )
         .await;
 
-        assert!(matches!(
-            result,
-            Err(DbOperationError::MetadataParseFailed(_))
-        ));
+        assert!(matches!(result, Err(DbOperationError::QueryFailed(_))));
         let log = fs::read_to_string(&log_path).expect("fake MySQL transcript");
         assert!(log.contains("INFORMATION_SCHEMA.COLUMNS"));
         assert!(!log.contains("LIMIT 2 OFFSET 1"), "{log}");
@@ -610,7 +606,7 @@ done
     async fn delayed_error_between_preview_and_completion_frames_is_classified() {
         let (_directory, program, log_path) = fake_preview_mysql(false, true);
         let result = execute_preview_with_program(
-            "mysql://preview:secret@localhost:3306/sabiql_test",
+            &connection_config("preview", "secret", "sabiql_test"),
             "sabiql_test",
             "items",
             2,

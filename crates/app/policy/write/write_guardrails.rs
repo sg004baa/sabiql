@@ -1,5 +1,4 @@
 use crate::domain::{QueryResult, QueryValue, Table, TableKind};
-use crate::policy::sql::statement_classifier::StatementKind;
 use crate::policy::write::write_update::build_pk_pairs;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,49 +115,16 @@ pub enum WriteOperation {
     Delete,
 }
 
-// Variant order matters: derives `Ord` for risk comparison (Low < Medium < High).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum RiskLevel {
-    Low,
-    Medium,
-    High,
-}
-
-impl RiskLevel {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Low => "LOW",
-            Self::Medium => "MEDIUM",
-            Self::High => "HIGH",
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TargetSummary {
-    pub schema: String,
     pub table: String,
     pub key_values: Vec<(String, QueryValue)>,
 }
 
-impl TargetSummary {
-    pub fn format_compact(&self) -> String {
-        let key_str = self
-            .key_values
-            .iter()
-            .map(|(k, v)| format!("{k}={}", v.display_value()))
-            .collect::<Vec<_>>()
-            .join(", ");
-        format!("{}.{} ({})", self.schema, self.table, key_str)
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuardrailDecision {
-    pub risk_level: RiskLevel,
     pub blocked: bool,
     pub reason: Option<String>,
-    pub target_summary: Option<TargetSummary>,
 }
 
 use crate::policy::json::json_diff::JsonDiffLine;
@@ -180,60 +146,24 @@ pub struct WritePreview {
     pub guardrail: GuardrailDecision,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AdhocRiskDecision {
-    pub risk_level: RiskLevel,
-    // All values are string literals, so `&'static str` avoids allocation and keeps `Copy`.
-    pub label: &'static str,
-}
-
-pub(super) fn evaluate_sql_risk(kind: &StatementKind) -> AdhocRiskDecision {
-    let (risk_level, label) = match kind {
-        StatementKind::Insert => (RiskLevel::Low, "INSERT"),
-        StatementKind::Create => (RiskLevel::Low, "CREATE"),
-        StatementKind::Update { has_where: true } => (RiskLevel::Medium, "UPDATE"),
-        StatementKind::Delete { has_where: true } => (RiskLevel::Medium, "DELETE"),
-        StatementKind::Alter => (RiskLevel::Medium, "ALTER"),
-        StatementKind::Update { has_where: false } => (RiskLevel::High, "UPDATE (no WHERE)"),
-        StatementKind::Delete { has_where: false } => (RiskLevel::High, "DELETE (no WHERE)"),
-        StatementKind::Drop => (RiskLevel::High, "DROP"),
-        StatementKind::Truncate => (RiskLevel::High, "TRUNCATE"),
-        StatementKind::Unsupported
-        | StatementKind::Other
-        | StatementKind::Select
-        | StatementKind::Transaction => (RiskLevel::Low, "SQL"),
-    };
-    AdhocRiskDecision { risk_level, label }
-}
-
-pub fn evaluate_guardrails(
-    has_where: bool,
-    has_stable_row_identity: bool,
-    target_summary: Option<TargetSummary>,
-) -> GuardrailDecision {
+pub fn evaluate_guardrails(has_where: bool, has_stable_row_identity: bool) -> GuardrailDecision {
     if !has_where {
         return GuardrailDecision {
-            risk_level: RiskLevel::High,
             blocked: true,
             reason: Some("WHERE clause is missing".to_string()),
-            target_summary,
         };
     }
 
     if !has_stable_row_identity {
         return GuardrailDecision {
-            risk_level: RiskLevel::High,
             blocked: true,
             reason: Some("Stable row identity is missing".to_string()),
-            target_summary,
         };
     }
 
     GuardrailDecision {
-        risk_level: RiskLevel::Low,
         blocked: false,
         reason: None,
-        target_summary,
     }
 }
 
@@ -247,39 +177,24 @@ mod tests {
         use super::*;
 
         #[test]
-        fn missing_where_returns_blocked_high_risk() {
-            let decision = evaluate_guardrails(false, true, None);
-            assert_eq!(decision.risk_level, RiskLevel::High);
+        fn missing_where_returns_blocked() {
+            let decision = evaluate_guardrails(false, true);
+
             assert!(decision.blocked);
         }
 
         #[test]
-        fn missing_stable_identity_returns_blocked_high_risk() {
-            let decision = evaluate_guardrails(true, false, None);
-            assert_eq!(decision.risk_level, RiskLevel::High);
+        fn missing_stable_identity_returns_blocked() {
+            let decision = evaluate_guardrails(true, false);
+
             assert!(decision.blocked);
         }
 
         #[test]
-        fn stable_where_and_identity_returns_unblocked_low_risk() {
-            let target = TargetSummary {
-                schema: "public".to_string(),
-                table: "users".to_string(),
-                key_values: vec![("id".to_string(), QueryValue::text("42"))],
-            };
-            let decision = evaluate_guardrails(true, true, Some(target));
-            assert_eq!(decision.risk_level, RiskLevel::Low);
+        fn stable_where_and_identity_returns_unblocked() {
+            let decision = evaluate_guardrails(true, true);
+
             assert!(!decision.blocked);
-        }
-
-        #[test]
-        fn target_summary_with_single_key_returns_compact_format() {
-            let target = TargetSummary {
-                schema: "public".to_string(),
-                table: "users".to_string(),
-                key_values: vec![("id".to_string(), QueryValue::text("42"))],
-            };
-            assert_eq!(target.format_compact(), "public.users (id=42)");
         }
     }
 
@@ -305,21 +220,24 @@ mod tests {
         }
 
         #[test]
-        fn explicit_identity_uses_values_separate_from_display_columns() {
+        fn selected_row_uses_its_hidden_key_when_display_values_match() {
             let table = primary_key_table();
             let result = QueryResult::success_with_values(
                 "SELECT name".to_string(),
                 vec!["name".to_string()],
-                vec![vec![QueryValue::text("alice")]],
+                vec![vec![QueryValue::text("alice")]; 2],
                 0,
                 QuerySource::Preview,
             )
-            .with_explicit_row_identity(vec!["id".to_string()], vec![vec![QueryValue::text("42")]]);
+            .with_explicit_row_identity(
+                vec!["id".to_string()],
+                vec![vec![QueryValue::text("17")], vec![QueryValue::text("42")]],
+            );
 
             let identity = stable_row_identity_for_preview(&table, &result).unwrap();
 
             assert_eq!(
-                identity.identity_pairs_for_row(&result, 0),
+                identity.identity_pairs_for_row(&result, 1),
                 Some(vec![("id".to_string(), QueryValue::text("42"))])
             );
         }
@@ -387,18 +305,7 @@ mod tests {
         }
 
         #[test]
-        fn sqlite_table_without_primary_key_has_no_stable_identity() {
-            let table = test_support::table::minimal("main", "users");
-
-            assert_eq!(
-                preview_writeability(&table),
-                PreviewWriteability::MissingStableRowIdentity
-            );
-            assert_eq!(stable_row_identity_for_table(&table), None);
-        }
-
-        #[test]
-        fn postgres_table_without_primary_key_has_no_stable_identity() {
+        fn table_without_primary_key_has_no_stable_identity() {
             let table = test_support::table::minimal("public", "users");
 
             assert_eq!(
@@ -441,33 +348,6 @@ mod tests {
                 stable_row_identity_for_table(&table),
                 Some(StableRowIdentity::PrimaryKey(vec!["id".to_string()]))
             );
-        }
-    }
-
-    mod adhoc_risk {
-        use super::*;
-        use rstest::rstest;
-
-        #[rstest]
-        #[case(StatementKind::Insert, RiskLevel::Low, "INSERT")]
-        #[case(StatementKind::Create, RiskLevel::Low, "CREATE")]
-        #[case(StatementKind::Update { has_where: true }, RiskLevel::Medium, "UPDATE")]
-        #[case(StatementKind::Delete { has_where: true }, RiskLevel::Medium, "DELETE")]
-        #[case(StatementKind::Alter, RiskLevel::Medium, "ALTER")]
-        #[case(StatementKind::Update { has_where: false }, RiskLevel::High, "UPDATE (no WHERE)")]
-        #[case(StatementKind::Delete { has_where: false }, RiskLevel::High, "DELETE (no WHERE)")]
-        #[case(StatementKind::Drop, RiskLevel::High, "DROP")]
-        #[case(StatementKind::Truncate, RiskLevel::High, "TRUNCATE")]
-        #[case(StatementKind::Other, RiskLevel::Low, "SQL")]
-        #[case(StatementKind::Unsupported, RiskLevel::Low, "SQL")]
-        fn risk_level_and_label(
-            #[case] kind: StatementKind,
-            #[case] expected_risk: RiskLevel,
-            #[case] expected_label: &str,
-        ) {
-            let decision = evaluate_sql_risk(&kind);
-            assert_eq!(decision.risk_level, expected_risk);
-            assert_eq!(decision.label, expected_label);
         }
     }
 }

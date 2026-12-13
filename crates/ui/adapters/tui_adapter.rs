@@ -4,51 +4,34 @@ use crossterm::cursor::SetCursorStyle;
 use crossterm::execute;
 
 use crate::app::model::app_state::AppState;
-use crate::app::model::browse::json_detail::JsonDetailMode;
 use crate::app::model::shared::help::HelpMode;
 use crate::app::model::shared::input_mode::InputMode;
 use crate::app::model::sql_editor::modal::SqlModalStatus;
 use crate::app::ports::outbound::renderer::{RenderOutput, RenderResult, Renderer};
-use crate::app::services::AppServices;
 use crate::shell::layout::MainLayout;
 use crate::tui::TuiRunner;
 
 pub struct TuiAdapter<'a> {
     tui: &'a mut TuiRunner,
+    layout: &'a mut MainLayout,
     last_cursor_insert: Option<bool>,
 }
 
 impl<'a> TuiAdapter<'a> {
-    pub fn new(tui: &'a mut TuiRunner) -> Self {
+    pub fn new(tui: &'a mut TuiRunner, layout: &'a mut MainLayout) -> Self {
         Self {
             tui,
+            layout,
             last_cursor_insert: None,
         }
     }
 }
 
 impl Renderer for TuiAdapter<'_> {
-    fn suspend(&mut self) -> RenderResult<()> {
-        self.tui
-            .suspend()
-            .map_err(|error| std::io::Error::other(error.to_string()).into())
-    }
-    fn resume(&mut self) -> RenderResult<()> {
-        self.last_cursor_insert = None;
-        self.tui
-            .resume()
-            .map_err(|error| std::io::Error::other(error.to_string()).into())
-    }
-
-    fn draw(
-        &mut self,
-        state: &AppState,
-        services: &AppServices,
-        now: Instant,
-    ) -> RenderResult<RenderOutput> {
+    fn draw(&mut self, state: &AppState, now: Instant) -> RenderResult<RenderOutput> {
         let mut output = RenderOutput::default();
         self.tui.terminal().draw(|frame| {
-            output = MainLayout::render(frame, state, None, services, now);
+            output = self.layout.draw(frame, state, None, now);
         })?;
         let uses_insert = uses_insert_cursor(state);
         if self.last_cursor_insert != Some(uses_insert) {
@@ -64,12 +47,23 @@ impl Renderer for TuiAdapter<'_> {
         }
         Ok(output)
     }
-}
+    fn suspend(&mut self) -> RenderResult<()> {
+        self.tui
+            .suspend()
+            .map_err(|error| std::io::Error::other(error.to_string()).into())
+    }
 
+    fn resume(&mut self) -> RenderResult<()> {
+        self.last_cursor_insert = None;
+        self.tui
+            .resume()
+            .map_err(|error| std::io::Error::other(error.to_string()).into())
+    }
+}
 fn uses_insert_cursor(state: &AppState) -> bool {
     match state.input_mode() {
-        InputMode::JsonEdit | InputMode::FilePicker => true,
-        InputMode::JsonDetail => matches!(state.json_detail.mode(), JsonDetailMode::Searching),
+        InputMode::JsonEdit => true,
+        InputMode::JsonDetail => state.json_detail.search().is_active(),
         InputMode::CellDetail => state.cell_detail.search().is_active(),
         InputMode::Help => matches!(state.ui.help().mode(), HelpMode::EditingFilter),
         InputMode::SqlModal => matches!(state.sql_modal.status(), SqlModalStatus::Editing),

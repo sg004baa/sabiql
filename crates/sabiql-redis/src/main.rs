@@ -36,7 +36,7 @@ async fn main() -> Result<()> {
     let effect_runner = Arc::new(EffectRunner::new(cli, factory, action_tx));
     let mut state = AppState::with_read_only(args.dsn, args.read_only);
 
-    let mut tui = TuiRunner::new()?;
+    let mut tui = TuiRunner::new_without_mouse_capture()?;
     tui.enter()?;
 
     let run_result = async {
@@ -246,7 +246,11 @@ fn handle_event(event: InputEvent, state: &AppState) -> Option<Action> {
         {
             Some(Action::SelectPrev)
         }
-        InputEvent::Init | InputEvent::Paste(_) | InputEvent::Key(_) => None,
+        InputEvent::Init
+        | InputEvent::Paste(_)
+        | InputEvent::Key(_)
+        | InputEvent::KeyRepeat(_)
+        | InputEvent::Mouse(_) => None,
     }
 }
 
