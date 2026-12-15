@@ -13,7 +13,7 @@ use crate::ports::inbound::InputEvent;
 use crate::test_support::{begin_sql_confirmation, endpoint};
 use crate::update::action::ModalKind;
 use crate::update::input::handle_event;
-use crate::update::input::keymap::sql_edit_hints;
+use crate::update::input::keymap::sql_view_hints;
 use std::sync::Arc;
 
 fn check_state(state: &mut AppState) {
@@ -158,16 +158,61 @@ fn state(engine: DatabaseType, preset: KeymapPreset, mode: InputMode) -> AppStat
 }
 
 #[test]
+fn sql_editor_shortcuts_are_non_modal_and_never_execute_returned_text() {
+    use crate::cmd::effect::Effect;
+    use crate::update::action::ExternalEditorTarget;
+    use crate::update::reducer::route;
+    use std::time::Instant;
+
+    for preset in [KeymapPreset::Default, KeymapPreset::Ide] {
+        let mut state = state(DatabaseType::MySQL, preset, InputMode::SqlModal);
+        let edit = InputEvent::Key(KeyCombo::ctrl(Key::Char('e')));
+        let action = handle_event(edit.clone(), &state);
+        let effects = route(&mut state, action, Instant::now());
+        assert!(matches!(effects.as_slice(), [Effect::OpenExternalEditor {
+            target: ExternalEditorTarget::SqlEditor, content
+        }] if content.is_empty()));
+        let query = "DELETE FROM users";
+        let finished = Action::ExternalEditorFinished {
+            target: ExternalEditorTarget::SqlEditor,
+            content: query.to_owned(),
+        };
+        assert!(route(&mut state, finished, Instant::now()).is_empty());
+        assert_eq!(state.sql_modal.editor().content(), query);
+        assert!(!state.query.is_running());
+        for ch in "iAEghjklqyO".chars() {
+            assert!(matches!(
+                handle_event(InputEvent::Key(KeyCombo::plain(Key::Char(ch))), &state),
+                Action::TextInput { ch: input, .. } if input == ch
+            ));
+        }
+        assert!(matches!(
+            handle_event(InputEvent::Key(KeyCombo::plain(Key::F(6))), &state),
+            Action::ExplainRequest
+        ));
+        state.sql_modal.finish_adhoc_error("test".into());
+        assert!(matches!(
+            handle_event(edit.clone(), &state),
+            Action::OpenExternalEditor(_)
+        ));
+        state.sql_modal.begin_adhoc_running();
+        assert!(handle_event(edit.clone(), &state).is_none());
+        assert!(handle_event(InputEvent::Paste("oops".into()), &state).is_none());
+        begin_sql_confirmation(&mut state, ConfirmationNotice::default(), false);
+        assert!(handle_event(edit, &state).is_none());
+    }
+}
+
+#[test]
 fn sql_history_hint_and_input_follow_availability() {
     let mut sql = state(
         DatabaseType::PostgreSQL,
         KeymapPreset::Default,
         InputMode::SqlModal,
     );
-    sql.sql_modal.enter_editing();
     let key = InputEvent::Key(KeyCombo::ctrl(Key::Char('o')));
     assert!(
-        sql_edit_hints(HintSurface::Border, &KeyContext::from_state(&sql))
+        sql_view_hints(HintSurface::Border, &KeyContext::from_state(&sql))
             .iter()
             .any(|hint| hint.short == "History")
     );
@@ -186,7 +231,7 @@ fn sql_history_hint_and_input_follow_availability() {
         true,
     );
     assert!(
-        !sql_edit_hints(HintSurface::Border, &KeyContext::from_state(&sql))
+        !sql_view_hints(HintSurface::Border, &KeyContext::from_state(&sql))
             .iter()
             .any(|hint| hint.short == "History")
     );
@@ -195,7 +240,7 @@ fn sql_history_hint_and_input_follow_availability() {
     sql.sql_modal.dismiss_completion();
     let _ = sql.query.begin_running(std::time::Instant::now());
     assert!(
-        !sql_edit_hints(HintSurface::Border, &KeyContext::from_state(&sql))
+        !sql_view_hints(HintSurface::Border, &KeyContext::from_state(&sql))
             .iter()
             .any(|hint| hint.short == "History")
     );
@@ -207,7 +252,7 @@ fn sql_history_hint_and_input_follow_availability() {
         &endpoint::mysql("mysql://localhost/test", Some("test")),
     );
     assert!(
-        !sql_edit_hints(HintSurface::Border, &KeyContext::from_state(&sql))
+        !sql_view_hints(HintSurface::Border, &KeyContext::from_state(&sql))
             .iter()
             .any(|hint| hint.short == "History")
     );
@@ -314,8 +359,7 @@ fn visible_bindings_match_event_entry_in_representative_states() {
                             state.sql_modal.set_active_tab(tab);
                             check_state(&mut state);
                         }
-                        state.sql_modal.enter_editing();
-                        check_state(&mut state);
+                        state.sql_modal.set_active_tab(SqlModalTab::Sql);
                         state.sql_modal.apply_completion_update(
                             &[CompletionCandidate {
                                 text: "users".to_string(),
@@ -370,7 +414,6 @@ fn conditional_bindings_win_at_the_event_entry() {
         KeymapPreset::Default,
         InputMode::SqlModal,
     );
-    sql.sql_modal.enter_editing();
     sql.sql_modal.apply_completion_update(
         &[CompletionCandidate {
             text: "users".to_string(),

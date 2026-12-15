@@ -31,5 +31,5 @@ expression: output
 │                                                                                                                                  │
 │                                                                                                                                  │
 │ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
-│  [NORMAL]                                                                                               ✓ table created (0.04s)  │
-╰ ⌥Enter/F5: Run │ ^E: Explain │ i/A: Insert │ Tab/⇧Tab: Switch │ Esc/q: Close ────────────────────────────────────────────────────╯
+│  [SQL]                                                                                                  ✓ table created (0.04s)  │
+╰ ^E: External Edit │ ⌥Enter/F5: Run │ F6: Explain │ ^L: Clear │ ^O: History │ Esc: Close ─────────────────────────────────────────╯

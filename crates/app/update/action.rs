@@ -519,9 +519,6 @@ pub enum Action {
     InspectorPrevTab,
 
     // SQL editing
-    SqlModalAppendInsert,
-    SqlModalEnterInsert,
-    SqlModalEnterNormal,
     SqlModalYank,
     SqlModalNewLine,
     SqlModalInsertTab,

@@ -25,7 +25,6 @@ fn sql_completion_popup_uses_injected_theme_styles() {
         .sql_modal
         .editor_mut_for_input()
         .set_content("SELECT ".to_string());
-    state.sql_modal.enter_editing();
     let candidates = vec![
         CompletionCandidate {
             text: "users".into(),

@@ -1,4 +1,5 @@
 mod classifier;
+mod identifier;
 mod lexer;
 mod side_effect;
 pub(crate) mod sql;
@@ -9,7 +10,8 @@ pub use sql::{
     build_bulk_delete_sql, build_explain_analyze_sql, build_explain_sql, build_update_sql,
 };
 
-pub(crate) use sql::{equality_predicate, quote_identifier, sql_literal};
+pub use identifier::editable_identifier;
+pub(crate) use sql::{editable_predicate, sql_literal};
 
 use lexer::TokenKind;
 

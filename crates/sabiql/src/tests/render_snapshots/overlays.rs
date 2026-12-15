@@ -41,7 +41,7 @@ fn sql_batch_confirmation_shows_numbered_reason_and_one_copy_of_the_query() {
 }
 
 #[test]
-fn empty_sql_editor_does_not_advertise_insert_during_key_sequence() {
+fn sql_editor_types_former_vim_commands_immediately() {
     use sabiql_app::ports::inbound::{InputEvent, Key, KeyCombo};
     use sabiql_app::update::action::Action;
     use sabiql_app::update::input::handle_event;
@@ -49,17 +49,17 @@ fn empty_sql_editor_does_not_advertise_insert_during_key_sequence() {
 
     let mut state = postgres_connected_state();
     state.modal.set_mode(InputMode::SqlModal);
-    let g = handle_event(InputEvent::Key(KeyCombo::plain(Key::Char('g'))), &state);
-    assert!(matches!(g, Action::BeginKeySequence(_)));
-    reduce(&mut state, g, test_instant());
     let mut terminal = create_test_terminal();
     let output = render_to_string(&mut terminal, &mut state);
     assert!(!output.contains("Press i"));
     assert!(!output.contains("i/A:Insert"));
-    assert!(matches!(
-        handle_event(InputEvent::Key(KeyCombo::plain(Key::Char('i'))), &state),
-        Action::CancelKeySequence
-    ));
+    assert!(output.contains("Enter SQL query"));
+    for ch in "ggiAhjklqyw0$".chars() {
+        let action = handle_event(InputEvent::Key(KeyCombo::plain(Key::Char(ch))), &state);
+        assert!(matches!(action, Action::TextInput { .. }));
+        reduce(&mut state, action, test_instant());
+    }
+    assert_eq!(state.sql_modal.editor().content(), "ggiAhjklqyw0$");
 }
 
 fn baseline_sqlite_diagnostics_snapshot() -> SqliteDiagnosticsSnapshot {
@@ -88,7 +88,6 @@ fn sql_modal_completion_popup_with_scroll() {
         .sql_modal
         .editor_mut_for_input()
         .set_content("SELECT ".to_string());
-    state.sql_modal.enter_editing();
 
     let candidates = vec![
         CompletionCandidate {
@@ -284,7 +283,6 @@ fn sql_modal_ide_editing() {
         .sql_modal
         .editor_mut_for_input()
         .set_content("SELECT 1".to_string());
-    state.sql_modal.enter_editing();
     state.settings.load_keymap_preset(KeymapPreset::Ide);
 
     let output = render_modal_to_string(&mut terminal, &mut state);
@@ -293,7 +291,7 @@ fn sql_modal_ide_editing() {
 }
 
 #[test]
-fn sql_modal_ide_normal() {
+fn sql_modal_ide_error() {
     let mut state = create_test_state();
     let mut terminal = create_test_terminal();
 
@@ -303,7 +301,7 @@ fn sql_modal_ide_normal() {
         .sql_modal
         .editor_mut_for_input()
         .set_content("SELECT 1".to_string());
-    state.sql_modal.enter_normal();
+    state.sql_modal.finish_adhoc_error("Invalid query".into());
 
     let output = render_modal_to_string(&mut terminal, &mut state);
 
@@ -1217,12 +1215,11 @@ fn scroll_compare(state: &mut AppState, direction: ScrollDirection) {
 }
 
 #[test]
-fn sql_modal_normal_initial() {
+fn sql_modal_initial() {
     let mut state = create_test_state();
     let mut terminal = create_test_terminal();
 
     state.modal.set_mode(InputMode::SqlModal);
-    // Normal mode is the default — empty editor with placeholder
 
     let output = render_to_string(&mut terminal, &mut state);
 

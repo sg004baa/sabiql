@@ -31,5 +31,5 @@ expression: output
 │                                                                                                                                  │
 │                                                                                                                                  │
 │ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
-│  [INSERT]                                                                                                                 Ready  │
-╰ ^E: External Edit │ ⌥Enter/F5: Run │ ^L: Clear │ Tab/Enter: Accept │ Esc: Dismiss ───────────────────────────────────────────────╯
+│  [SQL]                                                                                                                    Ready  │
+╰ ^E: External Edit │ ⌥Enter/F5: Run │ F6: Explain │ ^L: Clear │ Tab/Enter: Accept │ Esc: Dismiss ─────────────────────────────────╯

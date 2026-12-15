@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use crate::domain::dialect::LexicalFamily;
+use crate::domain::mysql_sql::editable_identifier;
 use crate::domain::{DatabaseMetadata, DatabaseType, Table, TableSummary};
 use crate::model::shared::text_input::char_to_byte_index;
 use crate::model::sql_editor::completion::{CompletionCandidate, CompletionKind};
@@ -308,9 +309,13 @@ impl<'cache> CompletionEngine<'cache> {
                 });
                 mixed
             }
-            CompletionContext::SchemaQualified(schema) => {
-                self.schema_qualified_candidates_for_database(metadata, schema, &current_token)
-            }
+            CompletionContext::SchemaQualified(schema) => self
+                .schema_qualified_candidates_for_database(
+                    metadata,
+                    schema,
+                    &current_token,
+                    scope.database_type.dialect().lexical_family(),
+                ),
             CompletionContext::AliasColumn(alias) => self.alias_column_candidates(
                 alias,
                 &prep.context,
@@ -354,7 +359,15 @@ impl<'cache> CompletionEngine<'cache> {
             };
             seen.insert(key)
         });
-        quote_mysql_identifiers(&mut candidates, scope.database_type);
+        // Qualified tables are assembled from separately formatted names.
+        // Column candidates still contain the raw column from the shared cache.
+        if family == LexicalFamily::MySql {
+            for candidate in &mut candidates {
+                if candidate.kind == CompletionKind::Column {
+                    candidate.text = editable_identifier(&candidate.text);
+                }
+            }
+        }
 
         candidates
     }
@@ -833,7 +846,7 @@ impl<'cache> CompletionEngine<'cache> {
                     && (prefix.is_empty() || name.to_lowercase().starts_with(&prefix_lower))
             })
             .map(|name| CompletionCandidate {
-                text: name,
+                text: editable_identifier(&name),
                 kind: CompletionKind::Database,
                 score: 120,
             })
@@ -922,6 +935,7 @@ impl<'cache> CompletionEngine<'cache> {
         metadata: Option<&DatabaseMetadata>,
         schema: &str,
         prefix: &str,
+        family: LexicalFamily,
     ) -> Vec<CompletionCandidate> {
         let Some(metadata) = metadata else {
             return vec![];
@@ -941,7 +955,7 @@ impl<'cache> CompletionEngine<'cache> {
                     return None;
                 }
                 Some(CompletionCandidate {
-                    text: table.name.clone(),
+                    text: table_identifier(&table.name, family),
                     kind: CompletionKind::Table,
                     score: 100,
                 })
@@ -1053,7 +1067,7 @@ impl<'cache> CompletionEngine<'cache> {
         for cte in &sql_context.ctes {
             if prefix.is_empty() || cte.to_lowercase().starts_with(&prefix_lower) {
                 candidates.push(CompletionCandidate {
-                    text: cte.clone(),
+                    text: table_identifier(cte, family),
                     kind: CompletionKind::Table,
                     score: 110, // CTEs slightly above prefix-matched tables
                 });
@@ -1153,21 +1167,10 @@ impl<'cache> CompletionEngine<'cache> {
     }
 }
 
-fn quote_mysql_identifiers(candidates: &mut [CompletionCandidate], database_type: DatabaseType) {
-    let dialect = database_type.dialect();
-    match dialect.lexical_family() {
-        LexicalFamily::PostgreSql => {}
-        LexicalFamily::MySql => {
-            for candidate in candidates {
-                if matches!(
-                    candidate.kind,
-                    CompletionKind::Database | CompletionKind::Table | CompletionKind::Column
-                ) && !candidate.text.starts_with('`')
-                {
-                    candidate.text = dialect.quote_identifier(&candidate.text);
-                }
-            }
-        }
+fn table_identifier(name: &str, family: LexicalFamily) -> String {
+    match family {
+        LexicalFamily::PostgreSql => name.to_owned(),
+        LexicalFamily::MySql => editable_identifier(name),
     }
 }
 
@@ -1189,12 +1192,12 @@ fn append_table_summary_candidates(
         LexicalFamily::PostgreSql => table.qualified_name(),
         LexicalFamily::MySql if qualify_mysql_tables => {
             format!(
-                "`{}`.`{}`",
-                table.schema.replace('`', "``"),
-                table.name.replace('`', "``")
+                "{}.{}",
+                editable_identifier(&table.schema),
+                editable_identifier(&table.name)
             )
         }
-        LexicalFamily::MySql => table.name.clone(),
+        LexicalFamily::MySql => editable_identifier(&table.name),
     };
 
     if prefix.is_empty() {
@@ -1301,7 +1304,12 @@ mod tests {
             schema: &str,
             prefix: &str,
         ) -> Vec<CompletionCandidate> {
-            self.schema_qualified_candidates_for_database(metadata, schema, prefix)
+            self.schema_qualified_candidates_for_database(
+                metadata,
+                schema,
+                prefix,
+                LexicalFamily::PostgreSql,
+            )
         }
 
         fn cte_or_table_candidates(
@@ -1770,6 +1778,9 @@ mod tests {
             metadata.table_summaries = vec![
                 TableSummary::new("app.db".to_string(), "order`items".to_string(), None),
                 TableSummary::new("archive".to_string(), "order`items".to_string(), None),
+                TableSummary::new("app".to_string(), "Users".to_string(), None),
+                TableSummary::new("select".to_string(), "users".to_string(), None),
+                TableSummary::new("app".to_string(), "`orders".to_string(), None),
             ];
             let sql = "SELECT * FROM ";
             let candidates = e.get_candidates_for_database(
@@ -1782,7 +1793,13 @@ mod tests {
                     active_database: None,
                 },
             );
-            for name in ["`app.db`.`order``items`", "`archive`.`order``items`"] {
+            for name in [
+                "`app.db`.`order``items`",
+                "archive.`order``items`",
+                "app.Users",
+                "`select`.users",
+                "app.```orders`",
+            ] {
                 assert!(candidates.iter().any(|candidate| candidate.text == name));
             }
         }
@@ -1803,10 +1820,10 @@ mod tests {
             );
 
             assert!(candidates.iter().any(|candidate| {
-                candidate.text == "`app`" && candidate.kind == CompletionKind::Database
+                candidate.text == "app" && candidate.kind == CompletionKind::Database
             }));
             assert!(candidates.iter().any(|candidate| {
-                candidate.text == "`users`" && candidate.kind == CompletionKind::Table
+                candidate.text == "users" && candidate.kind == CompletionKind::Table
             }));
             assert!(
                 !candidates
@@ -1841,7 +1858,7 @@ mod tests {
                 .filter(|candidate| candidate.kind == CompletionKind::Table)
                 .map(|candidate| candidate.text.as_str())
                 .collect();
-            assert_eq!(table_names, ["`Foo`", "`foo`"]);
+            assert_eq!(table_names, ["Foo", "foo"]);
         }
 
         #[test]
@@ -1875,10 +1892,10 @@ mod tests {
             );
 
             assert!(candidates.iter().any(|candidate| {
-                candidate.text == "`exact_column`" && candidate.kind == CompletionKind::Column
+                candidate.text == "exact_column" && candidate.kind == CompletionKind::Column
             }));
             assert!(!candidates.iter().any(|candidate| {
-                candidate.text == "`wrong_column`" && candidate.kind == CompletionKind::Column
+                candidate.text == "wrong_column" && candidate.kind == CompletionKind::Column
             }));
         }
 
@@ -1913,10 +1930,10 @@ mod tests {
             );
 
             assert!(candidates.iter().any(|candidate| {
-                candidate.text == "`exact_column`" && candidate.kind == CompletionKind::Column
+                candidate.text == "exact_column" && candidate.kind == CompletionKind::Column
             }));
             assert!(!candidates.iter().any(|candidate| {
-                candidate.text == "`wrong_column`" && candidate.kind == CompletionKind::Column
+                candidate.text == "wrong_column" && candidate.kind == CompletionKind::Column
             }));
         }
 
@@ -2016,12 +2033,11 @@ mod tests {
                 },
             );
 
-            let expected = format!("`{column}`");
             assert!(
                 candidates.iter().any(|candidate| {
-                    candidate.text == expected && candidate.kind == CompletionKind::Column
+                    candidate.text == column && candidate.kind == CompletionKind::Column
                 }),
-                "{sql}: missing column {expected}"
+                "{sql}: missing column {column}"
             );
         }
 
@@ -2050,7 +2066,7 @@ mod tests {
             assert_eq!(
                 candidates
                     .iter()
-                    .filter(|candidate| candidate.text == "`app`")
+                    .filter(|candidate| candidate.text == "app")
                     .count(),
                 1
             );
@@ -2087,7 +2103,7 @@ mod tests {
             );
 
             assert!(!candidates.iter().any(|candidate| {
-                matches!(candidate.text.as_str(), "`upper_column`" | "`lower_column`")
+                matches!(candidate.text.as_str(), "upper_column" | "lower_column")
                     && candidate.kind == CompletionKind::Column
             }));
         }
@@ -2224,7 +2240,7 @@ mod tests {
             );
 
             assert!(candidates.iter().any(|candidate| {
-                candidate.text == "`users`" && candidate.kind == CompletionKind::Table
+                candidate.text == "users" && candidate.kind == CompletionKind::Table
             }));
         }
 
@@ -2245,7 +2261,7 @@ mod tests {
             );
 
             assert!(candidates.iter().any(|candidate| {
-                candidate.text == "`users`" && candidate.kind == CompletionKind::Table
+                candidate.text == "users" && candidate.kind == CompletionKind::Table
             }));
         }
 
@@ -2272,7 +2288,7 @@ mod tests {
             );
 
             assert!(candidates.iter().any(|candidate| {
-                candidate.text == "`name`" && candidate.kind == CompletionKind::Column
+                candidate.text == "name" && candidate.kind == CompletionKind::Column
             }));
         }
 
@@ -2303,12 +2319,12 @@ mod tests {
             );
 
             assert!(candidates.iter().any(|candidate| {
-                candidate.text == "`name`" && candidate.kind == CompletionKind::Column
+                candidate.text == "name" && candidate.kind == CompletionKind::Column
             }));
             assert!(
                 !candidates
                     .iter()
-                    .any(|candidate| candidate.text == "`secret`")
+                    .any(|candidate| candidate.text == "secret")
             );
         }
 
@@ -2328,11 +2344,7 @@ mod tests {
                 },
             );
 
-            assert!(
-                candidates
-                    .iter()
-                    .any(|candidate| candidate.text == "`users`")
-            );
+            assert!(candidates.iter().any(|candidate| candidate.text == "users"));
         }
 
         #[test]
@@ -2355,15 +2367,11 @@ mod tests {
                 },
             );
 
-            assert!(
-                candidates
-                    .iter()
-                    .any(|candidate| candidate.text == "`users`")
-            );
+            assert!(candidates.iter().any(|candidate| candidate.text == "users"));
             assert!(
                 !candidates
                     .iter()
-                    .any(|candidate| candidate.text == "`events`")
+                    .any(|candidate| candidate.text == "events")
             );
         }
 
@@ -2390,11 +2398,7 @@ mod tests {
             assert!(candidates.iter().any(|candidate| {
                 candidate.text == "`order``items`" && candidate.kind == CompletionKind::Table
             }));
-            assert!(
-                !candidates
-                    .iter()
-                    .any(|candidate| candidate.text == "`users`")
-            );
+            assert!(!candidates.iter().any(|candidate| candidate.text == "users"));
         }
 
         #[test]
@@ -2425,7 +2429,7 @@ mod tests {
                 );
 
                 assert!(candidates.iter().any(|candidate| {
-                    candidate.text == "`name`" && candidate.kind == CompletionKind::Column
+                    candidate.text == "name" && candidate.kind == CompletionKind::Column
                 }));
                 assert!(
                     !candidates
@@ -2452,7 +2456,7 @@ mod tests {
                 );
 
                 assert!(candidates.iter().any(|candidate| {
-                    candidate.text == "`users`" && candidate.kind == CompletionKind::Table
+                    candidate.text == "users" && candidate.kind == CompletionKind::Table
                 }));
             }
         }
@@ -2474,12 +2478,8 @@ mod tests {
                 },
             );
 
-            assert!(
-                candidates
-                    .iter()
-                    .any(|candidate| candidate.text == "`name`")
-            );
-            assert!(!candidates.iter().any(|candidate| candidate.text == "`id`"));
+            assert!(candidates.iter().any(|candidate| candidate.text == "name"));
+            assert!(!candidates.iter().any(|candidate| candidate.text == "id"));
         }
 
         #[test]
@@ -2500,12 +2500,8 @@ mod tests {
                 },
             );
 
-            assert!(
-                candidates
-                    .iter()
-                    .any(|candidate| candidate.text == "`name`")
-            );
-            assert!(!candidates.iter().any(|candidate| candidate.text == "`id`"));
+            assert!(candidates.iter().any(|candidate| candidate.text == "name"));
+            assert!(!candidates.iter().any(|candidate| candidate.text == "id"));
             assert!(
                 !candidates
                     .iter()
@@ -2522,11 +2518,11 @@ mod tests {
             for (sql, expected) in [
                 (
                     "INSERT INTO users (name) VALUES ('Ada') ON DUPLICATE KEY UPDATE name = na",
-                    "`name`",
+                    "name",
                 ),
                 (
                     "INSERT INTO users (name) VALUES ('Ada') ON DUPLICATE KEY UPDATE id = 1, name = id",
-                    "`id`",
+                    "id",
                 ),
             ] {
                 let candidates = e.get_candidates_for_database(

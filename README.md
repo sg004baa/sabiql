@@ -37,7 +37,11 @@ Safety follows a plan-before-apply flow familiar from Terraform: inline edits an
 - **Work with data** — Copy cell values, export the shown result to CSV, and inspect or edit PostgreSQL and MySQL JSON documents
 - **Visualize relationships** — Generate PostgreSQL and MySQL ER diagrams with Graphviz and open them in your browser
 
-Press `?` inside sabiql to see all commands and keybindings.
+The SQL tab accepts text immediately. Use `Ctrl+E` to edit the draft in `$EDITOR` (for example, Vim). Returning from the editor never runs the query. Use `F5` or `Alt+Enter` to run it, `F6` for EXPLAIN, and `F7` or `Shift+Tab` to change tabs. `Ctrl+O` opens history and `Ctrl+Y` copies the query. `Esc` dismisses completion first, then closes the editor.
+
+MySQL completion and generated SQL leave ordinary names bare (for example, `app.users`) and keep backticks for reserved words and special characters.
+
+Press `?` while browsing to see all commands and keybindings.
 
 ## Installation
 

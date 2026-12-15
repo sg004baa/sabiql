@@ -118,14 +118,14 @@ pub(super) fn finish_explain_success(
         execution_time_ms,
         query,
     );
-    state.sql_modal.enter_normal();
+    state.sql_modal.reset_status();
     state.sql_modal.set_active_tab(SqlModalTab::Plan);
     state.query.mark_idle();
 }
 
 pub(super) fn finish_explain_error(state: &mut AppState, error: impl Into<String>) {
     state.explain.set_error(error.into());
-    state.sql_modal.enter_normal();
+    state.sql_modal.reset_status();
     state.sql_modal.set_active_tab(SqlModalTab::Plan);
     state.query.mark_idle();
 }

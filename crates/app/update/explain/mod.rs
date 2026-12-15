@@ -802,7 +802,7 @@ mod tests {
             route(&mut state, Action::ExplainAnalyzeCancel, Instant::now());
             assert_eq!(state.sql_modal.editor.content(), "DELETE FROM users");
             assert_eq!(state.sql_modal.active_tab(), SqlModalTab::Sql);
-            assert_eq!(*state.sql_modal.status(), SqlModalStatus::Normal);
+            assert_eq!(*state.sql_modal.status(), SqlModalStatus::Ready);
         }
 
         #[test]
@@ -826,7 +826,7 @@ mod tests {
                 assert!(
                     route(&mut state, Action::ExplainAnalyzeConfirm, Instant::now()).is_empty()
                 );
-                assert_eq!(*state.sql_modal.status(), SqlModalStatus::Normal);
+                assert_eq!(*state.sql_modal.status(), SqlModalStatus::Ready);
             }
         }
     }
@@ -860,7 +860,7 @@ mod tests {
             );
 
             assert_eq!(state.explain.plan_text(), Some("Seq Scan"));
-            assert_eq!(*state.sql_modal.status(), SqlModalStatus::Normal);
+            assert_eq!(*state.sql_modal.status(), SqlModalStatus::Ready);
             assert_eq!(state.sql_modal.active_tab(), SqlModalTab::Plan);
             assert!(!state.query.is_running());
         }
@@ -1006,7 +1006,7 @@ mod tests {
                 state.explain.error(),
                 Some("Query failed: syntax error. Review the database error details and SQL.")
             );
-            assert_eq!(*state.sql_modal.status(), SqlModalStatus::Normal);
+            assert_eq!(*state.sql_modal.status(), SqlModalStatus::Ready);
             assert_eq!(state.sql_modal.active_tab(), SqlModalTab::Plan);
             assert!(!state.query.is_running());
         }

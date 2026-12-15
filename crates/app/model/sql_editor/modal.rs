@@ -71,8 +71,7 @@ pub struct Confirmation {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum SqlModalStatus {
     #[default]
-    Normal,
-    Editing,
+    Ready,
     Confirming(Confirmation),
     ConfirmingAnalyze(Confirmation),
     Running,
@@ -183,7 +182,7 @@ impl SqlModalContext {
             self.status,
             SqlModalStatus::Confirming(_) | SqlModalStatus::ConfirmingAnalyze(_)
         ) {
-            self.status = SqlModalStatus::Normal;
+            self.status = SqlModalStatus::Ready;
         }
     }
 
@@ -196,11 +195,14 @@ impl SqlModalContext {
     }
 
     pub fn set_active_tab(&mut self, tab: SqlModalTab) {
-        self.active_tab = tab;
+        if tab != self.active_tab {
+            self.dismiss_completion();
+            self.active_tab = tab;
+        }
     }
 
     pub fn open_sql_tab(&mut self) {
-        self.status = SqlModalStatus::Normal;
+        self.status = SqlModalStatus::Ready;
         self.active_tab = SqlModalTab::Sql;
         self.reset_completion();
     }
@@ -209,25 +211,25 @@ impl SqlModalContext {
         self.dismiss_completion();
     }
 
-    pub fn enter_editing(&mut self) {
-        self.status = SqlModalStatus::Editing;
+    pub fn is_interactive(&self) -> bool {
+        matches!(
+            self.status,
+            SqlModalStatus::Ready | SqlModalStatus::Success(_) | SqlModalStatus::Error(_)
+        )
     }
 
-    pub fn enter_normal(&mut self) {
-        self.status = SqlModalStatus::Normal;
+    pub(crate) fn mark_edited(&mut self) {
+        self.status = SqlModalStatus::Ready;
+    }
+
+    pub fn reset_status(&mut self) {
+        self.status = SqlModalStatus::Ready;
         self.dismiss_completion();
-    }
-
-    pub fn load_query_from_history(&mut self, query: String) {
-        self.editor.set_content(query);
-        self.open_sql_tab();
     }
 
     pub fn load_query_for_editing(&mut self, query: String) {
         self.editor.set_content(query);
-        self.status = SqlModalStatus::Editing;
-        self.active_tab = SqlModalTab::Sql;
-        self.reset_completion();
+        self.open_sql_tab();
     }
 
     pub fn completion(&self) -> &CompletionState {
@@ -405,7 +407,7 @@ mod tests {
             assert_eq!(ctx.status, SqlModalStatus::Running);
             ctx.begin_confirmation(confirmation(), false);
             ctx.cancel_confirmation();
-            assert_eq!(ctx.status, SqlModalStatus::Normal);
+            assert_eq!(ctx.status, SqlModalStatus::Ready);
         }
 
         #[test]
@@ -524,9 +526,9 @@ mod tests {
                 SqlModalStatus::Error(error) if error == "syntax error"
             ));
 
-            ctx.enter_normal();
+            ctx.reset_status();
 
-            assert_eq!(ctx.status(), &SqlModalStatus::Normal);
+            assert_eq!(ctx.status(), &SqlModalStatus::Ready);
         }
     }
 

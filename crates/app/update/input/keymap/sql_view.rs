@@ -2,35 +2,17 @@ use std::sync::LazyLock;
 
 use crate::model::sql_editor::modal::SqlModalTab;
 use crate::ports::inbound::{Key, KeyCombo};
-use crate::update::action::{Action, InputTarget, ModalKind, ScrollTarget};
+use crate::update::action::{Action, ModalKind, ScrollTarget};
 
-use super::common::document_navigation;
 use super::model::{Binding, Row, hints};
 use super::scroll::line_scroll;
 use super::{Hint, HintSurface, KeyContext};
 
-pub(super) static SQL: LazyLock<Vec<Row>> = LazyLock::new(|| rows(SqlModalTab::Sql));
 pub(super) static PLAN: LazyLock<Vec<Row>> = LazyLock::new(|| rows(SqlModalTab::Plan));
 pub(super) static COMPARE: LazyLock<Vec<Row>> = LazyLock::new(|| rows(SqlModalTab::Compare));
 
 fn rows(tab: SqlModalTab) -> Vec<Row> {
-    let sql = tab == SqlModalTab::Sql;
     let mut rows = Vec::new();
-    if sql {
-        rows.push(Row::new(
-            vec![
-                Binding::with_alt(Action::SqlModalSubmit, Key::Enter),
-                Binding::action(Action::SqlModalSubmit, &[KeyCombo::plain(Key::F(5))]),
-            ],
-            "Run",
-            "Execute query",
-            &[
-                HintSurface::Border,
-                HintSurface::Current,
-                HintSurface::Editing,
-            ],
-        ));
-    }
     rows.push(Row::new(
         vec![
             Binding::action(Action::ExplainRequest, &[KeyCombo::ctrl(Key::Char('e'))])
@@ -38,20 +20,11 @@ fn rows(tab: SqlModalTab) -> Vec<Row> {
         ],
         "Explain",
         "Run EXPLAIN on current query",
-        if sql {
-            &[
-                HintSurface::Border,
-                HintSurface::Current,
-                HintSurface::Advanced,
-                HintSurface::ExplainPlaceholder,
-            ]
-        } else {
-            &[
-                HintSurface::Current,
-                HintSurface::Advanced,
-                HintSurface::ExplainPlaceholder,
-            ]
-        },
+        &[
+            HintSurface::Current,
+            HintSurface::Advanced,
+            HintSurface::ExplainPlaceholder,
+        ],
     ));
     rows.push(Row::new(
         vec![Binding::with_alt(
@@ -80,44 +53,19 @@ fn rows(tab: SqlModalTab) -> Vec<Row> {
     rows.push(Row {
         bindings: vec![Binding::no_ctrl_alt(Action::SqlModalYank, Key::Char('y'))],
         short: "Yank",
-        description: if sql {
-            "Copy query to clipboard"
-        } else {
-            "Copy to clipboard"
-        },
-
+        description: "Copy to clipboard",
         dynamic_label: None,
         visible: if tab == SqlModalTab::Compare {
             Some(|context, surface| surface != HintSurface::Border || context.sql_compare_can_yank)
         } else {
             None
         },
-        surfaces: (if sql {
-            &[HintSurface::Current, HintSurface::Editing][..]
-        } else {
-            &[
-                HintSurface::Border,
-                HintSurface::Current,
-                HintSurface::Advanced,
-            ]
-        })
-        .to_vec(),
+        surfaces: vec![
+            HintSurface::Border,
+            HintSurface::Current,
+            HintSurface::Advanced,
+        ],
     });
-    if sql {
-        rows.push(Row::new(
-            vec![
-                Binding::no_ctrl_alt(Action::SqlModalEnterInsert, Key::Char('i')),
-                Binding::no_ctrl_alt(Action::SqlModalAppendInsert, Key::Char('A')),
-            ],
-            "Insert",
-            "Enter Insert mode / append at line end",
-            &[
-                HintSurface::Border,
-                HintSurface::Current,
-                HintSurface::Editing,
-            ],
-        ));
-    }
     rows.push(Row {
         bindings: vec![
             Binding::action(Action::SqlModalNextTab, &[KeyCombo::plain(Key::Tab)]),
@@ -137,46 +85,19 @@ fn rows(tab: SqlModalTab) -> Vec<Row> {
         ]
         .to_vec(),
     });
-    if sql {
-        rows.push(Row::new(
-            vec![Binding::with_ctrl(Action::SqlModalClear, Key::Char('l'))],
-            "Clear",
-            "Clear editor",
-            &[HintSurface::Current, HintSurface::Editing],
-        ));
-        rows.push(Row::new(
-            vec![
-                Binding::action(
-                    Action::OpenModal(ModalKind::QueryHistoryPicker),
-                    &[KeyCombo::ctrl(Key::Char('o'))],
-                )
-                .ide(&[KeyCombo::plain(Key::Char('O'))])
-                .when(|context| context.can_open_history),
-            ],
-            "History",
-            "Open Query History",
-            &[HintSurface::Current, HintSurface::Editing],
-        ));
-        let mut navigation = document_navigation(InputTarget::SqlModal, false);
-        for row in &mut navigation {
-            row.surfaces = [HintSurface::Current, HintSurface::Editing].to_vec();
-        }
-        rows.extend(navigation);
+    let target = if tab == SqlModalTab::Plan {
+        ScrollTarget::ExplainPlan
     } else {
-        let target = if tab == SqlModalTab::Plan {
-            ScrollTarget::ExplainPlan
-        } else {
-            ScrollTarget::ExplainCompare
-        };
-        let mut scroll = line_scroll(target);
-        scroll.description = if tab == SqlModalTab::Plan {
-            "Scroll plan text"
-        } else {
-            "Scroll comparison text"
-        };
-        scroll.surfaces = [HintSurface::Current, HintSurface::Advanced].to_vec();
-        rows.push(scroll);
-    }
+        ScrollTarget::ExplainCompare
+    };
+    let mut scroll = line_scroll(target);
+    scroll.description = if tab == SqlModalTab::Plan {
+        "Scroll plan text"
+    } else {
+        "Scroll comparison text"
+    };
+    scroll.surfaces = [HintSurface::Current, HintSurface::Advanced].to_vec();
+    rows.push(scroll);
     rows.push(Row::new(
         vec![Binding::action(
             Action::CloseModal(ModalKind::SqlModal),
@@ -196,7 +117,7 @@ fn rows(tab: SqlModalTab) -> Vec<Row> {
 
 pub(super) fn active_rows(context: &KeyContext) -> Option<&'static [Row]> {
     Some(match context.sql_tab? {
-        SqlModalTab::Sql => &SQL,
+        SqlModalTab::Sql => &super::sql_edit::ROWS,
         SqlModalTab::Plan => &PLAN,
         SqlModalTab::Compare => &COMPARE,
     })

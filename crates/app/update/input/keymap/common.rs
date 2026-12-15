@@ -108,7 +108,7 @@ pub(super) enum NavigationKey {
 #[derive(Clone, Copy)]
 pub(super) enum NavigationLayout {
     Browse,
-    Document { sql: bool, shifted_prefix: bool },
+    Document { shifted_prefix: bool },
 }
 
 pub(super) fn navigation_binding(
@@ -126,22 +126,14 @@ pub(super) fn navigation_binding(
     };
     if let Some((ch, arrow, control)) = directional {
         let mut combos = vec![KeyCombo::plain(Key::Char(ch))];
-        let any_arrow = matches!(layout, NavigationLayout::Document { sql: true, .. });
-        if !any_arrow {
-            combos.push(KeyCombo::plain(arrow));
-        }
+        combos.push(KeyCombo::plain(arrow));
         if let (NavigationLayout::Document { .. }, Some(control)) = (layout, control) {
             combos.push(KeyCombo::ctrl(Key::Char(control)));
         }
-        let binding = Binding::action(action, &combos);
-        return if any_arrow {
-            binding.add_any_modifiers(arrow)
-        } else {
-            binding
-        };
+        return Binding::action(action, &combos);
     }
     match (layout, movement) {
-        (NavigationLayout::Document { shifted_prefix, .. }, First) => Binding::sequence(
+        (NavigationLayout::Document { shifted_prefix }, First) => Binding::sequence(
             action,
             Prefix::G,
             KeyCombo::plain(Key::Char('g')),
@@ -170,10 +162,7 @@ pub(super) fn document_navigation(target: InputTarget, shifted_prefix: bool) -> 
     let movement = |direction, combos: &[KeyCombo]| {
         Binding::action(Action::TextMoveCursor { target, direction }, combos)
     };
-    let layout = NavigationLayout::Document {
-        sql: target == InputTarget::SqlModal,
-        shifted_prefix,
-    };
+    let layout = NavigationLayout::Document { shifted_prefix };
     let navigate = |key, direction| {
         navigation_binding(layout, key, Action::TextMoveCursor { target, direction })
     };
@@ -183,15 +172,8 @@ pub(super) fn document_navigation(target: InputTarget, shifted_prefix: bool) -> 
         movement(CursorMove::WordForward, &[KeyCombo::plain(Key::Char('w'))]),
         movement(CursorMove::WordBackward, &[KeyCombo::plain(Key::Char('b'))]),
     ];
-    if target == InputTarget::SqlModal {
-        jumps.extend([
-            movement(CursorMove::LineStart, &[KeyCombo::plain(Key::Home)]),
-            movement(CursorMove::LineEnd, &[KeyCombo::plain(Key::End)]),
-        ]);
-    } else {
-        jumps[0] = jumps[0].clone().with_no_ctrl_alt(Key::Home);
-        jumps[1] = jumps[1].clone().with_no_ctrl_alt(Key::End);
-    }
+    jumps[0] = jumps[0].clone().with_no_ctrl_alt(Key::Home);
+    jumps[1] = jumps[1].clone().with_no_ctrl_alt(Key::End);
     vec![
         Row::new(
             vec![

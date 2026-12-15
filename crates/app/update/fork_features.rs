@@ -4,6 +4,7 @@ use crate::cmd::effect::Effect;
 use crate::domain::generated_sql::{GenerateSqlKind, generate_sql};
 use crate::model::app_state::AppState;
 use crate::model::shared::input_mode::InputMode;
+#[cfg(test)]
 use crate::model::sql_editor::modal::SqlModalStatus;
 use crate::policy::write::write_guardrails::stable_row_identity_for_preview;
 use crate::update::action::{Action, ExternalEditorTarget, ListMotion, ListTarget, ModalKind};
@@ -47,10 +48,7 @@ pub(super) fn reduce(state: &mut AppState, action: &Action, _now: Instant) -> Op
         }
         Action::OpenExternalEditor(target) => {
             let content = match target {
-                ExternalEditorTarget::SqlEditor
-                    if state.input_mode() == InputMode::SqlModal
-                        && matches!(state.sql_modal.status(), SqlModalStatus::Editing) =>
-                {
+                ExternalEditorTarget::SqlEditor if state.sql_editor_active() => {
                     state.sql_modal.editor().content().to_string()
                 }
                 ExternalEditorTarget::JsonbEditor if state.input_mode() == InputMode::JsonEdit => {
@@ -233,7 +231,7 @@ mod tests {
         assert!(state.sql_modal.editor().content().contains("\"id\" = '1'"));
         assert!(state.sql_modal.editor().content().contains("\"id\" = '2'"));
         assert!(state.result_interaction.marked_rows().is_empty());
-        assert!(matches!(state.sql_modal.status(), SqlModalStatus::Editing));
+        assert!(matches!(state.sql_modal.status(), SqlModalStatus::Ready));
     }
 
     #[test]
@@ -278,7 +276,7 @@ mod tests {
         .unwrap();
         assert!(effects.is_empty());
         assert_eq!(state.sql_modal.editor().content(), "DELETE FROM users");
-        assert!(matches!(state.sql_modal.status(), SqlModalStatus::Editing));
+        assert!(matches!(state.sql_modal.status(), SqlModalStatus::Ready));
         state.json_detail.enter_edit();
         reduce(
             &mut state,

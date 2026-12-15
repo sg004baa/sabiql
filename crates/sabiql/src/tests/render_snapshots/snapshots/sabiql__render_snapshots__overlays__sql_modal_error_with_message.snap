@@ -31,5 +31,5 @@ expression: output
 │                                                                                                                                  │
 │                                                                                                                                  │
 │ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
-│  [NORMAL]                                                                              ✗ ERROR:  syntax error at or near "FORM"  │
-╰ ⌥Enter/F5: Run │ ^E: Explain │ i/A: Insert │ Tab/⇧Tab: Switch │ Esc/q: Close ────────────────────────────────────────────────────╯
+│  [SQL]                                                                                 ✗ ERROR:  syntax error at or near "FORM"  │
+╰ ^E: External Edit │ ⌥Enter/F5: Run │ F6: Explain │ ^L: Clear │ ^O: History │ Esc: Close ─────────────────────────────────────────╯

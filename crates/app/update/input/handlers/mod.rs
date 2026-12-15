@@ -87,7 +87,7 @@ mod tests {
         fn sql_modal_mode_routes_to_sql_modal_handler() {
             let state = make_state(InputMode::SqlModal);
 
-            // Esc in SqlModal (Normal mode, the default) should close modal
+            // Esc in SqlModal should close modal
             let result = handle_key_event(combo(Key::Esc), &state);
 
             assert!(matches!(result, Action::CloseModal(ModalKind::SqlModal)));
@@ -100,7 +100,7 @@ mod tests {
 
             let result = handle_key_event(combo(Key::Char('i')), &state);
 
-            assert!(matches!(result, Action::SqlModalEnterInsert));
+            assert!(matches!(result, Action::TextInput { ch: 'i', .. }));
         }
 
         #[test]
@@ -361,21 +361,27 @@ mod tests {
 #[cfg(test)]
 mod restored_close_keys {
     use super::*;
+    use crate::domain::ConnectionId;
     use crate::model::shared::input_mode::InputMode;
     use crate::model::shared::settings::KeymapPreset;
     use crate::model::sql_editor::modal::SqlModalTab;
     use crate::ports::inbound::Key;
+    use crate::test_support::endpoint;
     use crate::update::action::{InputTarget, ModalKind};
     use rstest::rstest;
 
     #[rstest]
-    #[case(SqlModalTab::Sql)]
     #[case(SqlModalTab::Plan)]
     #[case(SqlModalTab::Compare)]
     fn q_closes_non_editing_sql_tabs(#[case] tab: SqlModalTab) {
         for preset in [KeymapPreset::Default, KeymapPreset::Ide] {
             let mut state = AppState::new("test".into());
             state.modal.set_mode(InputMode::SqlModal);
+            state.session.activate_connection(
+                &ConnectionId::new(),
+                "postgres",
+                &endpoint::postgres("postgres://localhost/test"),
+            );
             state.sql_modal.set_active_tab(tab);
             state.settings.load_keymap_preset(preset);
             assert!(matches!(
@@ -386,10 +392,9 @@ mod restored_close_keys {
     }
 
     #[test]
-    fn q_is_still_text_in_sql_insert_mode() {
+    fn q_is_text_in_sql_editor() {
         let mut state = AppState::new("test".into());
         state.modal.set_mode(InputMode::SqlModal);
-        state.sql_modal.enter_editing();
         assert!(matches!(
             handle_event(InputEvent::Key(KeyCombo::plain(Key::Char('q'))), &state),
             Action::TextInput {

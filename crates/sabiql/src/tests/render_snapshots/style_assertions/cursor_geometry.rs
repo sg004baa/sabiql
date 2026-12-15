@@ -63,7 +63,7 @@ fn block_cursor_position(buffer: &ratatui::buffer::Buffer) -> Option<(u16, u16)>
 }
 
 #[test]
-fn sql_modal_normal_and_insert_use_distinct_cursor_styles() {
+fn sql_modal_uses_terminal_cursor_immediately() {
     let mut state = create_test_state();
     let mut terminal = create_test_terminal();
 
@@ -72,27 +72,9 @@ fn sql_modal_normal_and_insert_use_distinct_cursor_styles() {
         .sql_modal
         .editor_mut_for_input()
         .set_content("SELECT 1".to_string());
-    state.sql_modal.enter_normal();
-
-    let normal_buffer = render_and_get_buffer(&mut terminal, &mut state);
-    let has_block_cursor = has_cell(&normal_buffer, |cell| {
-        cell.bg == DEFAULT_THEME.semantic.cursor.bg
-            && cell.fg == DEFAULT_THEME.semantic.cursor.text_fg
-    });
-
-    state.sql_modal.enter_editing();
-
-    let insert_buffer = render_and_get_buffer(&mut terminal, &mut state);
-    let has_insert_glyph = has_cell(&insert_buffer, |cell| cell.symbol() == "\u{258f}");
-
-    assert!(
-        has_block_cursor,
-        "Expected block cursor styling in SQL normal mode"
-    );
-    assert!(
-        !has_insert_glyph,
-        "Expected no fake insert cursor glyph in SQL insert mode"
-    );
+    let buffer = render_and_get_buffer(&mut terminal, &mut state);
+    assert!(block_cursor_position(&buffer).is_none());
+    assert!(!has_cell(&buffer, |cell| cell.symbol() == "\u{258f}"));
 }
 
 #[test]
@@ -137,7 +119,7 @@ fn help_uses_block_cursor_while_browsing_and_terminal_cursor_while_filtering() {
 }
 
 #[test]
-fn sql_modal_normal_cursor_position_tracks_head_middle_and_tail() {
+fn sql_modal_cursor_position_tracks_head_middle_and_tail() {
     let mut state = create_test_state();
     let mut terminal = create_test_terminal();
     let content = "SELECT 1".to_string();
@@ -149,54 +131,6 @@ fn sql_modal_normal_cursor_position_tracks_head_middle_and_tail() {
         .sql_modal
         .editor_mut_for_input()
         .set_content_with_cursor(content.clone(), 0);
-    state.sql_modal.enter_normal();
-
-    let head_buffer = render_and_get_buffer(&mut terminal, &mut state);
-    let head = block_cursor_position(&head_buffer)
-        .expect("Expected block cursor in SQL normal mode at head");
-
-    state
-        .sql_modal
-        .editor_mut_for_input()
-        .set_content_with_cursor(content.clone(), middle_col);
-    let middle_buffer = render_and_get_buffer(&mut terminal, &mut state);
-    let middle = block_cursor_position(&middle_buffer)
-        .expect("Expected block cursor in SQL normal mode at middle");
-
-    state
-        .sql_modal
-        .editor_mut_for_input()
-        .set_content_with_cursor(content, tail_col);
-    let tail_buffer = render_and_get_buffer(&mut terminal, &mut state);
-    let tail = block_cursor_position(&tail_buffer)
-        .expect("Expected block cursor in SQL normal mode at tail");
-
-    assert_eq!(
-        head.1, middle.1,
-        "Expected head and middle cursor on the same row"
-    );
-    assert_eq!(
-        middle.1, tail.1,
-        "Expected middle and tail cursor on the same row"
-    );
-    assert_eq!(middle.0, head.0 + middle_col as u16);
-    assert_eq!(tail.0, head.0 + tail_col as u16);
-}
-
-#[test]
-fn sql_modal_insert_cursor_position_tracks_head_middle_and_tail() {
-    let mut state = create_test_state();
-    let mut terminal = create_test_terminal();
-    let content = "SELECT 1".to_string();
-    let middle_col = 4;
-    let tail_col = content.chars().count();
-
-    state.modal.set_mode(InputMode::SqlModal);
-    state
-        .sql_modal
-        .editor_mut_for_input()
-        .set_content_with_cursor(content.clone(), 0);
-    state.sql_modal.enter_editing();
 
     let head = render_and_get_cursor_position(&mut terminal, &mut state);
 
@@ -219,7 +153,7 @@ fn sql_modal_insert_cursor_position_tracks_head_middle_and_tail() {
 }
 
 #[test]
-fn sql_modal_insert_cursor_uses_display_width_for_wide_chars() {
+fn sql_modal_cursor_uses_display_width_for_wide_chars() {
     let mut state = create_test_state();
     let mut terminal = create_test_terminal();
     let content = "a語b".to_string();
@@ -229,7 +163,6 @@ fn sql_modal_insert_cursor_uses_display_width_for_wide_chars() {
         .sql_modal
         .editor_mut_for_input()
         .set_content_with_cursor(content.clone(), 0);
-    state.sql_modal.enter_editing();
 
     let head = render_and_get_cursor_position(&mut terminal, &mut state);
 
@@ -244,7 +177,7 @@ fn sql_modal_insert_cursor_uses_display_width_for_wide_chars() {
 }
 
 #[test]
-fn sql_modal_insert_cursor_advances_visual_row_when_line_wraps() {
+fn sql_modal_cursor_advances_visual_row_when_line_wraps() {
     let mut state = create_test_state();
     let mut terminal = create_test_terminal_sized(24, TEST_HEIGHT);
     let content = "12345678901234567890".to_string();
@@ -254,7 +187,6 @@ fn sql_modal_insert_cursor_advances_visual_row_when_line_wraps() {
         .sql_modal
         .editor_mut_for_input()
         .set_content_with_cursor(content.clone(), 0);
-    state.sql_modal.enter_editing();
 
     let head = render_and_get_cursor_position(&mut terminal, &mut state);
 

@@ -30,7 +30,7 @@ pub(super) fn status_height(state: &AppState, width: u16) -> u16 {
         return 1;
     }
 
-    let status_width = width.saturating_sub(" [NORMAL]".len() as u16 + 1);
+    let status_width = width.saturating_sub(" [SQL]".len() as u16 + 1);
     let base_lines = wrapped_line_count(&success_status_message(snapshot), status_width);
     let diagnostic_lines = snapshot
         .mysql_diagnostics
@@ -60,31 +60,23 @@ pub(super) fn render_status(frame: &mut Frame, area: Rect, state: &AppState, the
     }
 
     let (badge_text, badge_style, status_text, status_style) = match state.sql_modal.status() {
-        SqlModalStatus::Normal => {
+        SqlModalStatus::Ready => {
             if let Some(msg) = state.messages.last_success() {
                 (
-                    "[NORMAL]",
+                    "[SQL]",
                     Style::default().fg(theme.semantic.text.dim),
                     format!("\u{2713} {msg}"),
                     Style::default().fg(theme.semantic.status.success),
                 )
             } else {
                 (
-                    "[NORMAL]",
+                    "[SQL]",
                     Style::default().fg(theme.semantic.text.dim),
                     "Ready".to_string(),
                     Style::default().fg(theme.semantic.text.dim),
                 )
             }
         }
-        SqlModalStatus::Editing => (
-            "[INSERT]",
-            Style::default()
-                .fg(theme.semantic.text.accent)
-                .add_modifier(Modifier::BOLD),
-            "Ready".to_string(),
-            Style::default().fg(theme.semantic.text.dim),
-        ),
         SqlModalStatus::Running => {
             let elapsed = state.query.start_time().map_or_default(|t| t.elapsed());
             let spinner = spinner_char(elapsed.as_millis());
@@ -100,7 +92,7 @@ pub(super) fn render_status(frame: &mut Frame, area: Rect, state: &AppState, the
         SqlModalStatus::Success(snapshot) => {
             let msg = success_status_message(snapshot);
             (
-                "[NORMAL]",
+                "[SQL]",
                 Style::default().fg(theme.semantic.status.success),
                 msg,
                 Style::default()
@@ -111,7 +103,7 @@ pub(super) fn render_status(frame: &mut Frame, area: Rect, state: &AppState, the
         SqlModalStatus::Error(error) => {
             let msg = error_status_message(error);
             (
-                "[NORMAL]",
+                "[SQL]",
                 Style::default().fg(theme.semantic.status.error),
                 msg,
                 Style::default()
@@ -219,7 +211,7 @@ fn render_success_status_with_diagnostics(
     snapshot: &AdhocSuccessSnapshot,
     theme: &ThemePalette,
 ) {
-    let badge_display = " [NORMAL]";
+    let badge_display = " [SQL]";
     let badge_width = badge_display.len() as u16 + 1;
     let [badge_area, status_area] =
         Layout::horizontal([Constraint::Length(badge_width), Constraint::Min(1)]).areas(area);
@@ -362,10 +354,7 @@ mod tests {
         });
 
         assert!(status_height(&state, 80) > 1);
-        state.sql_modal.enter_normal();
-        assert_eq!(status_height(&state, 80), 1);
-
-        state.sql_modal.enter_editing();
+        state.sql_modal.reset_status();
         assert_eq!(status_height(&state, 80), 1);
 
         state.sql_modal.begin_adhoc_running();

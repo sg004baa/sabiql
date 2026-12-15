@@ -29,7 +29,7 @@ expression: output
 │                                                                                                                                  │
 │                                                                                                                                  │
 │ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
-│  [NORMAL] ✓ 1 row inserted (0.01s)                                                                                               │
-│           ⚠ Warning (Code 1062): Duplicate entry '1' for key 'users.PRIMARY'                                                     │
-│           ⚠ Note (Code 1050): Table 'users' already exists                                                                       │
-╰ ⌥Enter/F5: Run │ ^E: Explain │ i/A: Insert │ Tab/⇧Tab: Switch │ Esc/q: Close ────────────────────────────────────────────────────╯
+│  [SQL] ✓ 1 row inserted (0.01s)                                                                                                  │
+│        ⚠ Warning (Code 1062): Duplicate entry '1' for key 'users.PRIMARY'                                                        │
+│        ⚠ Note (Code 1050): Table 'users' already exists                                                                          │
+╰ ^E: External Edit │ ⌥Enter/F5: Run │ F6: Explain │ ^L: Clear │ ^O: History │ Esc: Close ─────────────────────────────────────────╯

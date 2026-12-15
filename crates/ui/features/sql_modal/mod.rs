@@ -17,7 +17,7 @@ use crate::app::model::shared::engine_feature_profile::EngineFeatureProfile;
 use crate::app::model::shared::render_output::{ExplainLayout, ModalTab, PaneArea};
 use crate::app::model::sql_editor::modal::{SQL_MODAL_HEIGHT_PERCENT, SqlModalStatus, SqlModalTab};
 use crate::app::update::input::keymap::{
-    HintSurface, KeyContext, sql_confirmation_hints, sql_edit_hints, sql_view_hints,
+    HintSurface, KeyContext, sql_confirmation_hints, sql_view_hints,
 };
 use crate::primitives::molecules::overlay::{centered_rect, render_scrim};
 use crate::primitives::molecules::{
@@ -59,10 +59,6 @@ impl SqlModal {
             )
         } else {
             let hint = match state.sql_modal.status() {
-                SqlModalStatus::Editing => FooterHintBar::new(sql_edit_hints(
-                    HintSurface::Border,
-                    &KeyContext::from_state(state),
-                )),
                 SqlModalStatus::Running => FooterHintBar::message("Running\u{2026}"),
                 SqlModalStatus::ConfirmingAnalyze(_) => {
                     FooterHintBar::new(confirmation_hints.iter())
@@ -109,7 +105,7 @@ impl SqlModal {
             let viewport = editor::render_editor(frame, main_area, state, now, theme);
             status::render_status(frame, status_area, state, theme);
 
-            if matches!(state.sql_modal.status(), SqlModalStatus::Editing)
+            if state.sql_editor_active()
                 && state.sql_modal.completion().visible
                 && !state.sql_modal.completion().candidates.is_empty()
             {

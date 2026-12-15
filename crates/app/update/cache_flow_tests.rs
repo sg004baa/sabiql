@@ -321,7 +321,7 @@ mod completion {
                 .completion()
                 .candidates
                 .contains(&CompletionCandidate {
-                    text: "`app`".to_string(),
+                    text: "app".to_string(),
                     kind: CompletionKind::Database,
                     score: 120,
                 })

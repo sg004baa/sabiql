@@ -245,7 +245,6 @@ pub(in crate::update) fn route(state: &mut AppState, action: Action, now: Instan
         }
         Action::SelectModalTab(tab) => {
             use crate::model::shared::render_output::ModalTab;
-            use crate::model::sql_editor::modal::SqlModalStatus;
             match (state.input_mode(), tab) {
                 (InputMode::Settings, ModalTab::Settings(section)) => {
                     state.settings.select_section(section);
@@ -257,17 +256,8 @@ pub(in crate::update) fn route(state: &mut AppState, action: Action, now: Instan
                         .supported_sql_modal_tabs()
                         .contains(&tab)
                         && state.sql_modal.active_tab() != tab
-                        && matches!(
-                            state.sql_modal.status(),
-                            SqlModalStatus::Normal
-                                | SqlModalStatus::Success(_)
-                                | SqlModalStatus::Error(_)
-                                | SqlModalStatus::Editing
-                        ) =>
+                        && state.sql_modal.is_interactive() =>
                 {
-                    if matches!(state.sql_modal.status(), SqlModalStatus::Editing) {
-                        state.sql_modal.enter_normal();
-                    }
                     state.ui.key_sequence = KeySequenceState::Idle;
                     state.sql_modal.set_active_tab(tab);
                 }
@@ -325,15 +315,6 @@ pub(in crate::update) fn route(state: &mut AppState, action: Action, now: Instan
         }
         Action::InspectorPrevTab => {
             browse::navigation::inspector::cycle_inspector_tab(state, ListMotion::Previous)
-        }
-        Action::SqlModalAppendInsert => sql_editor::mode::sql_modal_append_insert(state),
-        Action::SqlModalEnterInsert => {
-            state.sql_modal.enter_editing();
-            vec![]
-        }
-        Action::SqlModalEnterNormal => {
-            state.sql_modal.enter_normal();
-            vec![]
         }
         Action::SqlModalYank => sql_editor::yank::sql_modal_yank(state),
         Action::SqlModalNewLine => sql_editor::editing::sql_modal_new_line(state, now),
@@ -1324,7 +1305,6 @@ mod tests {
         fn text_input_preserves_visible_completion_popup() {
             let mut state = create_test_state();
             state.modal.set_mode(InputMode::SqlModal);
-            state.sql_modal.enter_editing();
             state.sql_modal.apply_completion_update(&[], 0, true);
             let now = Instant::now();
 

@@ -165,11 +165,6 @@ impl Binding {
         self
     }
 
-    pub(super) fn add_any_modifiers(mut self, key: Key) -> Self {
-        self.triggers.insert(1, Trigger::AnyModifiers(key));
-        self
-    }
-
     pub(super) fn command(
         command: LineCommand,
         name: &'static str,

@@ -1204,7 +1204,7 @@ mod tests {
 
                 assert_eq!(state.input_mode(), InputMode::SqlModal);
                 assert_eq!(state.sql_modal.editor.content(), "SELECT * FROM users");
-                assert!(matches!(state.sql_modal.status(), SqlModalStatus::Normal));
+                assert!(matches!(state.sql_modal.status(), SqlModalStatus::Ready));
                 assert!(effects.is_empty());
             }
 
@@ -1213,7 +1213,6 @@ mod tests {
                 let mut state = connected_state();
                 enter_query_history(&mut state, InputMode::SqlModal);
                 state.sql_modal.editor.set_content("old query".to_string());
-                state.sql_modal.enter_editing();
                 state.sql_modal.apply_completion_update(
                     &[
                         CompletionCandidate {
@@ -1244,7 +1243,7 @@ mod tests {
 
                 assert_eq!(state.input_mode(), InputMode::SqlModal);
                 assert_eq!(state.sql_modal.editor.content(), "new query");
-                assert!(matches!(state.sql_modal.status(), SqlModalStatus::Normal));
+                assert!(matches!(state.sql_modal.status(), SqlModalStatus::Ready));
                 assert!(!state.sql_modal.completion().visible);
                 assert!(state.sql_modal.completion().candidates.is_empty());
                 assert_eq!(state.sql_modal.completion().selected_index, 0);

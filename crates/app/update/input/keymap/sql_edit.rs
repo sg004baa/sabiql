@@ -1,11 +1,10 @@
 use std::sync::LazyLock;
 
-use crate::model::shared::settings::KeymapPreset;
 use crate::ports::inbound::{Key, KeyCombo};
 use crate::update::action::{Action, CursorMove, ExternalEditorTarget, InputTarget, ModalKind};
 
-use super::model::{Binding, Row, hints};
-use super::{Hint, HintSurface, KeyContext};
+use super::model::{Binding, Row};
+use super::{HintSurface, KeyContext};
 
 fn completion(context: &KeyContext) -> bool {
     context.is_sql_completion_visible
@@ -38,6 +37,36 @@ pub(super) static ROWS: LazyLock<Vec<Row>> = LazyLock::new(|| {
             border,
         ),
         Row::new(
+            vec![Binding::action(
+                Action::ExplainRequest,
+                &[KeyCombo::plain(Key::F(6))],
+            )],
+            "Explain",
+            "Run EXPLAIN on current query",
+            &[
+                HintSurface::Border,
+                HintSurface::Current,
+                HintSurface::Advanced,
+            ],
+        ),
+        Row::new(
+            vec![Binding::with_ctrl(Action::SqlModalYank, Key::Char('y'))],
+            "Copy",
+            "Copy query to clipboard",
+            &[HintSurface::Current, HintSurface::Editing],
+        ),
+        Row::new(
+            vec![
+                Binding::action(Action::SqlModalNextTab, &[KeyCombo::plain(Key::F(7))])
+                    .when(|context| context.sql_has_multiple_tabs),
+                Binding::no_ctrl_alt(Action::SqlModalPrevTab, Key::BackTab)
+                    .when(|context| context.sql_has_multiple_tabs),
+            ],
+            "Switch",
+            "Switch tab",
+            &[HintSurface::Current, HintSurface::Advanced],
+        ),
+        Row::new(
             vec![Binding::with_ctrl(Action::SqlModalClear, Key::Char('l'))],
             "Clear",
             "Clear editor",
@@ -49,7 +78,6 @@ pub(super) static ROWS: LazyLock<Vec<Row>> = LazyLock::new(|| {
                     Action::OpenModal(ModalKind::QueryHistoryPicker),
                     &[KeyCombo::ctrl(Key::Char('o'))],
                 )
-                .ide(&[])
                 .when(|context| context.can_open_history),
             ],
             "History",
@@ -59,11 +87,8 @@ pub(super) static ROWS: LazyLock<Vec<Row>> = LazyLock::new(|| {
         Row::new(
             vec![
                 Binding::action(Action::None, &[KeyCombo::ctrl(Key::Char('o'))])
-                    .ide(&[KeyCombo::ctrl(Key::Char('o'))])
                     .consume()
-                    .when(|context| {
-                        !context.can_open_history || context.preset == KeymapPreset::Ide
-                    }),
+                    .when(|context| !context.can_open_history),
             ],
             "",
             "",
@@ -126,9 +151,12 @@ pub(super) static ROWS: LazyLock<Vec<Row>> = LazyLock::new(|| {
             &[],
         ),
         Row::new(
-            vec![Binding::no_ctrl_alt(Action::SqlModalEnterNormal, Key::Esc)],
-            "Normal",
-            "Return to Normal mode",
+            vec![Binding::no_ctrl_alt(
+                Action::CloseModal(ModalKind::SqlModal),
+                Key::Esc,
+            )],
+            "Close",
+            "Close editor",
             border,
         ),
         Row::new(
@@ -184,15 +212,6 @@ pub(super) static ROWS: LazyLock<Vec<Row>> = LazyLock::new(|| {
             &[],
         ));
     }
-    rows.push(Row::new(
-        vec![Binding::text_any_modifiers(target)],
-        "",
-        "",
-        &[],
-    ));
+    rows.push(Row::new(vec![Binding::text(target)], "", "", &[]));
     rows
 });
-
-pub fn sql_edit_hints(surface: HintSurface, context: &KeyContext) -> Vec<Hint> {
-    hints(&ROWS, context, surface)
-}

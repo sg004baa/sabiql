@@ -45,7 +45,6 @@ pub use pickers::{Picker, picker_hints};
 pub use row_detail::row_detail_hints;
 pub use settings::settings_hints;
 pub use sql_confirmation::sql_confirmation_hints;
-pub use sql_edit::sql_edit_hints;
 pub use sql_view::sql_view_hints;
 pub use sqlite_diagnostics::sqlite_diagnostics_hints;
 
@@ -87,7 +86,6 @@ fn scope_rows(context: &KeyContext) -> Option<&'static [model::Row]> {
         InputMode::Settings => &settings::SELECTING,
         InputMode::Help if context.is_help_editing => &help::EDITING,
         InputMode::Help => &help::VIEWING,
-        InputMode::SqlModal if context.is_sql_editing => &sql_edit::ROWS,
         InputMode::SqlModal => {
             sql_confirmation::active_rows(context).or_else(|| sql_view::active_rows(context))?
         }
@@ -130,7 +128,6 @@ pub(crate) fn reference_hints(surface: HintSurface, context: &KeyContext) -> Vec
         &help::EDITING,
         &cell_detail::SEARCHING,
         &connection_setup::CONNECT,
-        &sql_view::SQL,
         &sql_edit::ROWS,
         &sql_confirmation::EXECUTE,
     ];
