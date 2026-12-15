@@ -1067,7 +1067,7 @@ impl<'cache> CompletionEngine<'cache> {
         for cte in &sql_context.ctes {
             if prefix.is_empty() || cte.to_lowercase().starts_with(&prefix_lower) {
                 candidates.push(CompletionCandidate {
-                    text: table_identifier(cte, family),
+                    text: unqualified_table_identifier(cte, family),
                     kind: CompletionKind::Table,
                     score: 110, // CTEs slightly above prefix-matched tables
                 });
@@ -1174,6 +1174,32 @@ fn table_identifier(name: &str, family: LexicalFamily) -> String {
     }
 }
 
+// MySQL lexes these names specially when followed by `(` and, with
+// IGNORE_SPACE, treats them as reserved even with intervening whitespace.
+// A name after a database qualifier is tokenized as an identifier instead.
+// https://dev.mysql.com/doc/refman/8.4/en/function-resolution.html
+// https://github.com/mysql/mysql-server/blob/mysql-8.4.0/sql/lex.h
+#[rustfmt::skip]
+const MYSQL_SPACE_SENSITIVE_FUNCTIONS: &[&str] = &[
+    "ADDDATE", "BIT_AND", "BIT_OR", "BIT_XOR", "CAST", "COUNT", "CURDATE", "CURTIME", "DATE_ADD",
+    "DATE_SUB", "EXTRACT", "GROUP_CONCAT", "JSON_ARRAYAGG", "JSON_OBJECTAGG", "MAX", "MID", "MIN",
+    "NOW", "POSITION", "SESSION_USER", "STD", "STDDEV", "STDDEV_POP", "STDDEV_SAMP", "ST_COLLECT",
+    "SUBDATE", "SUBSTR", "SUBSTRING", "SUM", "SYSDATE", "SYSTEM_USER", "TRIM", "VARIANCE",
+    "VAR_POP", "VAR_SAMP",
+];
+
+fn unqualified_table_identifier(name: &str, family: LexicalFamily) -> String {
+    if family == LexicalFamily::MySql
+        && MYSQL_SPACE_SENSITIVE_FUNCTIONS
+            .binary_search(&name.to_ascii_uppercase().as_str())
+            .is_ok()
+    {
+        format!("`{name}`")
+    } else {
+        table_identifier(name, family)
+    }
+}
+
 fn sort_candidates(candidates: &mut [CompletionCandidate]) {
     candidates.sort_by(|a, b| match b.score.cmp(&a.score) {
         std::cmp::Ordering::Equal => a.text.cmp(&b.text),
@@ -1197,7 +1223,7 @@ fn append_table_summary_candidates(
                 editable_identifier(&table.name)
             )
         }
-        LexicalFamily::MySql => editable_identifier(&table.name),
+        LexicalFamily::MySql => unqualified_table_identifier(&table.name, family),
     };
 
     if prefix.is_empty() {
@@ -2424,6 +2450,69 @@ mod tests {
                 assert!(candidates.iter().any(|candidate| {
                     candidate.text == name && candidate.kind == CompletionKind::Table
                 }));
+            }
+        }
+
+        #[test]
+        fn special_function_names_are_quoted_only_for_unqualified_tables() {
+            assert!(MYSQL_SPACE_SENSITIVE_FUNCTIONS.is_sorted());
+            let e = engine();
+            let mut metadata = DatabaseMetadata::new("app".to_string());
+            metadata.table_summaries = ["count", "count_all", "users"]
+                .map(|name| TableSummary::new("app".into(), name.into(), None))
+                .into();
+            let table = create_table("app", "users", &["id", "count"]);
+            let scope = |active_database| CompletionDatabaseScope {
+                database_type: DatabaseType::MySQL,
+                active_database,
+            };
+
+            for (sql, database, expected, kind) in [
+                (
+                    "INSERT INTO co",
+                    Some("app"),
+                    "`count`",
+                    CompletionKind::Table,
+                ),
+                (
+                    "INSERT INTO co",
+                    Some("app"),
+                    "count_all",
+                    CompletionKind::Table,
+                ),
+                ("INSERT INTO co", None, "app.count", CompletionKind::Table),
+                (
+                    "INSERT INTO app.co",
+                    Some("app"),
+                    "count",
+                    CompletionKind::Table,
+                ),
+                (
+                    "INSERT INTO users (co",
+                    Some("app"),
+                    "count",
+                    CompletionKind::Column,
+                ),
+                (
+                    "WITH `sum` AS (SELECT 1) SELECT * FROM su",
+                    Some("app"),
+                    "`sum`",
+                    CompletionKind::Table,
+                ),
+            ] {
+                let candidates = e.get_candidates_for_database(
+                    sql,
+                    sql.chars().count(),
+                    Some(&metadata),
+                    Some(&table),
+                    scope(database),
+                );
+                assert!(
+                    candidates
+                        .iter()
+                        .any(|c| c.text == expected && c.kind == kind),
+                    "{sql}: {expected:?} not in {candidates:?}"
+                );
             }
         }
 
