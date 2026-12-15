@@ -13,13 +13,13 @@ expression: output
 │  yy                                   Copy the active row values to clipboard (TSV)                            ││
 │  dd                                   Stage the active row for deletion                                        ││
 │  y                                    Copy full JSON                                                           ││
-│                                                                                                                ││
+│                                                                                                                ┃│
 │▸ Editing                                                                                                       ┃│
 │  Esc                                  Exit cell selection                                                      ┃│
 │  i                                    Edit active cell                                                         ┃│
 │  Esc                                  Discard pending draft                                                    ┃│
 │  :w                                   Preview and confirm changes                                              ┃│
-│  Ctrl+A                               Move to line start                                                       ┃│
+│  Ctrl+A                               Move to line start                                                       ││
 │  Ctrl+B                               Move left                                                                ││
 │  Ctrl+F                               Move right                                                               ││
 │  Ctrl+H                               Delete previous character                                                ││
@@ -37,9 +37,9 @@ expression: output
 │  ← / →                                Move cursor                                                              ││
 │  Home / End                           Jump to start/end                                                        ││
 │  Esc                                  Exit to Cell Active (draft preserved)                                    ││
+│  Ctrl+E                               Edit SQL in $EDITOR                                                      ││
 │  Alt+Enter / F5                       Execute query                                                            ││
-│  y                                    Copy query to clipboard                                                  ││
-│  i / A                                Enter Insert mode / append at line end                                   ▼│
+│  Ctrl+Y                               Copy query to clipboard                                                  ▼│
 │─────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │ [BROWSE]                                                                                                        │
 ╰ /: Filter │ Esc/?: Close ───────────────────────────────────────────────────────────────────────────────────────╯

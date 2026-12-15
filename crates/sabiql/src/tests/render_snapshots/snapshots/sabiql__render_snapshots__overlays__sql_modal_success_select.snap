@@ -31,5 +31,5 @@ expression: output
 │                                                                                                                                  │
 │                                                                                                                                  │
 │ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
-│  [NORMAL]                                                                                                      ✓ 2 rows (0.01s)  │
-╰ ⌥Enter/F5: Run │ ^E: Explain │ i/A: Insert │ Tab/⇧Tab: Switch │ Esc/q: Close ────────────────────────────────────────────────────╯
+│  [SQL]                                                                                                         ✓ 2 rows (0.01s)  │
+╰ ^E: External Edit │ ⌥Enter/F5: Run │ F6: Explain │ ^L: Clear │ ^O: History │ Esc: Close ─────────────────────────────────────────╯

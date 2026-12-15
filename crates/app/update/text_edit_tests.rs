@@ -181,7 +181,6 @@ fn state_for(target: InputTarget) -> AppState {
         InputTarget::SqlModal => {
             state.modal.set_mode(InputMode::SqlModal);
             type_text(&mut state, target, "ab cd");
-            dispatch(&mut state, Action::SqlModalEnterNormal);
             let _ = state.sql_modal.consume_completion_debounce();
         }
         InputTarget::ResultCellEdit => {
@@ -377,11 +376,7 @@ fn cell_detail_search_matches(step: Step) -> &'static [usize] {
 fn assert_side_effects(state: &AppState, target: InputTarget, step: Step, context: &str) {
     match target {
         InputTarget::SqlModal => {
-            let status = if step.edits_text() {
-                SqlModalStatus::Editing
-            } else {
-                SqlModalStatus::Normal
-            };
+            let status = SqlModalStatus::Ready;
             assert_eq!(state.sql_modal.status(), &status, "{context}: status");
             assert_eq!(
                 state.sql_modal.completion_debounce().is_some(),
@@ -429,18 +424,11 @@ fn assert_side_effects(state: &AppState, target: InputTarget, step: Step, contex
 
 mod paste {
     use super::*;
+    use crate::model::sql_editor::modal::SqlModalTab;
     use crate::ports::inbound::InputEvent;
     use crate::update::input::handle_event;
 
     const PASTED: &str = "zz";
-
-    fn editing_state(target: InputTarget) -> AppState {
-        let mut state = state_for(target);
-        if target == InputTarget::SqlModal {
-            dispatch(&mut state, Action::SqlModalEnterInsert);
-        }
-        state
-    }
 
     fn inserted_at_cursor(content: &str, cursor: usize) -> String {
         let mut expected: String = content.chars().take(cursor).collect();
@@ -452,7 +440,7 @@ mod paste {
     #[test]
     fn editing_inputs_receive_pasted_text_at_cursor() {
         for target in TARGETS {
-            let mut state = editing_state(target);
+            let mut state = state_for(target);
             let (content, cursor) =
                 edited_text(&state, target).unwrap_or_else(|| panic!("{target:?} has no input"));
             let content = content.to_string();
@@ -491,6 +479,8 @@ mod paste {
     }
 
     fn viewing_states() -> Vec<(&'static str, AppState)> {
+        let mut plan = state_for(InputTarget::SqlModal);
+        plan.sql_modal.set_active_tab(SqlModalTab::Plan);
         let mut json_detail = state_for(InputTarget::JsonSearch);
         dispatch(
             &mut json_detail,
@@ -524,7 +514,7 @@ mod paste {
         }
         vec![
             ("browse", connected_state()),
-            ("SQL modal normal", state_for(InputTarget::SqlModal)),
+            ("SQL plan", plan),
             ("JSON detail", json_detail),
             ("cell detail", cell_detail),
             ("help", help),

@@ -1,6 +1,6 @@
 use crate::cmd::effect::Effect;
 use crate::domain::QueryValue;
-use crate::domain::ddl::generate_ddl;
+use crate::domain::ddl::inspector_ddl;
 use crate::model::app_state::AppState;
 use crate::model::shared::flash_timer::FlashId;
 use crate::model::shared::inspector_tab::InspectorTab;
@@ -41,7 +41,7 @@ pub(in crate::update) fn ddl_yank(state: &AppState) -> Vec<Effect> {
     if state.ui.inspector_tab == InspectorTab::Ddl
         && let Some(table) = state.session.table_detail().as_ref()
     {
-        let ddl = generate_ddl(state.session.active_database_type_or_default(), table);
+        let ddl = inspector_ddl(state.session.active_database_type_or_default(), table);
         return vec![Effect::CopyToClipboard {
             content: ddl,
             target: CopyTarget::Panel(FlashId::Ddl),
@@ -351,6 +351,36 @@ mod tests {
                 }
                 other => panic!("expected CopyToClipboard, got {other:?}"),
             }
+        }
+
+        #[test]
+        fn mysql_inspector_yank_keeps_required_quotes_and_literals() {
+            use crate::domain::ConnectionId;
+            use crate::model::shared::focused_pane::FocusedPane;
+            use crate::ports::inbound::{InputEvent, Key, KeyCombo};
+            use crate::test_support::endpoint;
+            use crate::update::input::handle_event;
+
+            let mut state = state_with_ddl_tab();
+            state.session.activate_connection(
+                &ConnectionId::new(),
+                "mysql",
+                &endpoint::mysql("mysql://localhost/app", Some("app")),
+            );
+            state.focus_pane(FocusedPane::Inspector);
+            state.session.set_table_detail_raw(Some(Table {
+                source_ddl: Some(
+                    "CREATE TABLE `users` (`id` int, `select` text DEFAULT ('`literal`'))".into(),
+                ),
+                ..test_support::table::minimal("app", "users")
+            }));
+            let action = handle_event(InputEvent::Key(KeyCombo::plain(Key::Char('y'))), &state);
+
+            assert!(matches!(
+                route(&mut state, action, Instant::now()).as_slice(),
+                [Effect::CopyToClipboard { content, target: CopyTarget::Panel(FlashId::Ddl) }]
+                    if content == "CREATE TABLE users (id int, `select` text DEFAULT ('`literal`'))"
+            ));
         }
 
         #[test]

@@ -1,14 +1,13 @@
 ---
 source: crates/sabiql/src/tests/render_snapshots/inspector.rs
-assertion_line: 508
 expression: output
 ---
  Info   Columns   Indexes   Foreign keys   Triggers  [DDL]
 ┌ [2] Inspector ───────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│CREATE VIRTUAL TABLE users USING fts5(name, email);                                                                       │
-│-- source ddl is not rebuilt                                                                                              │
-│                                                                                                                          │
-│                                                                                                                          │
+│CREATE TABLE users (                                                                                                      │
+│  id int,                                                                                                                 │
+│  `select` varchar(64) DEFAULT '`literal`'                                                                                │
+│) ENGINE=InnoDB                                                                                                           │
 │                                                                                                                          │
 │                                                                                                                          │
 │                                                                                                                          │

@@ -940,7 +940,6 @@ mod tests {
 
         let mut state = AppState::new("test".to_string());
         state.modal.set_mode(InputMode::SqlModal);
-        state.sql_modal.enter_editing();
         state.sql_modal.apply_completion_update(
             &[CompletionCandidate {
                 text: "users".to_string(),

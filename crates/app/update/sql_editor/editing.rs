@@ -20,12 +20,12 @@ pub(in crate::update) fn paste_sql_modal(
     state
         .sql_modal
         .schedule_completion_after_dismiss(now + Duration::from_millis(100));
-    state.sql_modal.enter_editing();
+    state.sql_modal.mark_edited();
     vec![]
 }
 
 pub(in crate::update) fn sql_modal_new_line(state: &mut AppState, now: Instant) -> Vec<Effect> {
-    state.sql_modal.enter_editing();
+    state.sql_modal.mark_edited();
     state.sql_modal.editor.insert_newline();
     state
         .sql_modal
@@ -38,7 +38,7 @@ pub(in crate::update) fn sql_modal_new_line(state: &mut AppState, now: Instant) 
 }
 
 pub(in crate::update) fn sql_modal_insert_tab(state: &mut AppState, now: Instant) -> Vec<Effect> {
-    state.sql_modal.enter_editing();
+    state.sql_modal.mark_edited();
     state.sql_modal.editor.insert_tab();
     state
         .sql_modal
@@ -52,6 +52,7 @@ pub(in crate::update) fn sql_modal_insert_tab(state: &mut AppState, now: Instant
 
 pub(in crate::update) fn sql_modal_clear(state: &mut AppState) -> Vec<Effect> {
     state.sql_modal.editor.clear();
+    state.sql_modal.mark_edited();
     state.sql_modal.reset_completion();
     state.ui.key_sequence = KeySequenceState::Idle;
     vec![]
@@ -60,7 +61,7 @@ pub(in crate::update) fn sql_modal_clear(state: &mut AppState) -> Vec<Effect> {
 pub(in crate::update) fn edit_text(state: &mut AppState, edit: TextEdit, now: Instant) {
     let visible_rows = sql_modal_visible_rows(state.ui.terminal_height);
     if state.sql_modal.editor.apply_editor_edit(edit, visible_rows) {
-        state.sql_modal.enter_editing();
+        state.sql_modal.mark_edited();
         state
             .sql_modal
             .schedule_completion(now + Duration::from_millis(100));

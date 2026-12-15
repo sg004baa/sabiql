@@ -74,11 +74,7 @@ pub fn build_bulk_delete_sql(
     )
 }
 
-#[expect(
-    clippy::redundant_pub_crate,
-    reason = "SQL generation shares these helpers within the domain crate without adding a public API"
-)]
-pub(crate) fn quote_identifier(value: &str) -> String {
+pub(super) fn quote_identifier(value: &str) -> String {
     format!("`{}`", value.replace('`', "``"))
 }
 
@@ -105,8 +101,15 @@ pub(crate) fn sql_literal(value: &QueryValue) -> String {
     clippy::redundant_pub_crate,
     reason = "SQL generation shares these helpers within the domain crate without adding a public API"
 )]
-pub(crate) fn equality_predicate(column: &str, value: &QueryValue) -> String {
-    let column = quote_identifier(column);
+pub(crate) fn editable_predicate(column: &str, value: &QueryValue) -> String {
+    predicate(&super::editable_identifier(column), value)
+}
+
+fn equality_predicate(column: &str, value: &QueryValue) -> String {
+    predicate(&quote_identifier(column), value)
+}
+
+fn predicate(column: &str, value: &QueryValue) -> String {
     match value {
         QueryValue::Null => format!("{column} IS NULL"),
         _ => format!("{column} = {}", sql_literal(value)),

@@ -80,10 +80,10 @@ pub(in crate::update) fn query_history_confirm_selection(state: &mut AppState) -
     match origin {
         InputMode::Normal => {
             state.modal.set_mode(InputMode::SqlModal);
-            state.sql_modal.load_query_from_history(query);
+            state.sql_modal.load_query_for_editing(query);
         }
         InputMode::SqlModal => {
-            state.sql_modal.load_query_from_history(query);
+            state.sql_modal.load_query_for_editing(query);
         }
         _ => {}
     }

@@ -48,6 +48,8 @@ fn input_keys() -> Vec<KeyCombo> {
             Key::PageDown,
             Key::F(1),
             Key::F(5),
+            Key::F(6),
+            Key::F(7),
         ])
         .flat_map(|key| {
             [
@@ -255,12 +257,7 @@ fn capture_matrix(engine: DatabaseType, preset: KeymapPreset) -> Vec<String> {
     super::harness::focus_connection_field(&mut cleartext, ConnectionField::CleartextAuth);
     record("ConnectionSetup cleartext", cleartext);
 
-    let mut sql_edit = state(engine, preset, InputMode::SqlModal);
-    sql_edit.sql_modal.enter_editing();
-    record("SqlModal editing", sql_edit);
-
     let mut completion = state(engine, preset, InputMode::SqlModal);
-    completion.sql_modal.enter_editing();
     completion.sql_modal.apply_completion_update(
         &[CompletionCandidate {
             text: "users".to_string(),

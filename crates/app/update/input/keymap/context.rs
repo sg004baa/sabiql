@@ -26,7 +26,6 @@ pub struct KeyContext {
     pub(super) policy: FeaturePolicy,
     pub(super) pending_prefix: Option<Prefix>,
     label: &'static str,
-    pub(super) is_sql_editing: bool,
     pub(super) browse: BrowseScope,
     pub(super) sql_confirmation: Option<SqlConfirmation>,
     pub(super) is_sql_completion_visible: bool,
@@ -78,10 +77,7 @@ enum Scope {
     SqlConfirmation {
         kind: SqlConfirmation,
     },
-    SqlEditing {
-        completion_visible: bool,
-    },
-    SqlNormal {
+    SqlActive {
         tab: SqlModalTab,
         multiple_tabs: bool,
         compare_can_yank: bool,
@@ -191,20 +187,9 @@ impl KeyContext {
                     && state.connection_setup.focused_field() == ConnectionField::SqlitePath,
                 editing: state.connection_setup.is_edit_mode(),
             },
-            InputMode::SqlModal if matches!(state.sql_modal.status(), SqlModalStatus::Editing) => {
-                Scope::SqlEditing {
-                    completion_visible: state.sql_modal.completion().visible
-                        && !state.sql_modal.completion().candidates.is_empty(),
-                }
-            }
-            InputMode::SqlModal
-                if matches!(
-                    state.sql_modal.status(),
-                    SqlModalStatus::Normal | SqlModalStatus::Success(_) | SqlModalStatus::Error(_)
-                ) =>
-            {
+            InputMode::SqlModal if state.sql_modal.is_interactive() => {
                 let profile = state.session.active_engine_feature_profile();
-                Scope::SqlNormal {
+                Scope::SqlActive {
                     tab: profile.normalize_sql_modal_tab(state.sql_modal.active_tab()),
                     multiple_tabs: profile.supported_sql_modal_tabs().len() > 1,
                     compare_can_yank: state.explain.can_yank_compare(),
@@ -221,39 +206,35 @@ impl KeyContext {
         };
         let history_available = !use_state || state.can_open_query_history();
         let json_searching = state.json_detail.search().is_active();
-        let is_sql_editing = matches!(scope, Scope::SqlEditing { .. });
         let sql_confirmation = match scope {
             Scope::SqlConfirmation { kind, .. } => Some(kind),
             _ => None,
         };
-        let is_sql_completion_visible = matches!(
-            scope,
-            Scope::SqlEditing {
-                completion_visible: true
-            }
-        );
-        let can_open_history = history_available && !is_sql_completion_visible;
         let sql_tab = match scope {
-            Scope::SqlNormal { tab, .. } => Some(tab),
+            Scope::SqlActive { tab, .. } => Some(tab),
             _ => None,
         };
+        let is_sql_completion_visible = sql_tab == Some(SqlModalTab::Sql)
+            && state.sql_modal.completion().visible
+            && !state.sql_modal.completion().candidates.is_empty();
+        let can_open_history = history_available && !is_sql_completion_visible;
         let sql_has_multiple_tabs = matches!(
             scope,
-            Scope::SqlNormal {
+            Scope::SqlActive {
                 multiple_tabs: true,
                 ..
             }
         );
         let sql_compare_can_yank = matches!(
             scope,
-            Scope::SqlNormal {
+            Scope::SqlActive {
                 compare_can_yank: true,
                 ..
             }
         );
         let cancel_unmatched_sql_prefix = matches!(
             scope,
-            Scope::SqlNormal {
+            Scope::SqlActive {
                 tab: SqlModalTab::Plan | SqlModalTab::Compare,
                 ..
             }
@@ -313,17 +294,16 @@ impl KeyContext {
             InputMode::Settings => "Settings",
             InputMode::Help => "Help",
             InputMode::SqlModal => match scope {
-                Scope::SqlEditing { .. } => "SQL Editor Insert",
                 Scope::SqlConfirmation { .. } => "SQL Editor Confirm",
-                Scope::SqlNormal {
+                Scope::SqlActive {
                     tab: SqlModalTab::Sql,
                     ..
                 } => "SQL Editor",
-                Scope::SqlNormal {
+                Scope::SqlActive {
                     tab: SqlModalTab::Plan,
                     ..
                 } => "SQL Editor Plan",
-                Scope::SqlNormal {
+                Scope::SqlActive {
                     tab: SqlModalTab::Compare,
                     ..
                 } => "SQL Editor Compare",
@@ -336,7 +316,7 @@ impl KeyContext {
             InputMode::ConnectionSelector => "Connection Selector",
             InputMode::ErTablePicker => "ER Table Picker",
             InputMode::QueryHistoryPicker => "Query History Picker",
-            InputMode::JsonDetail if json_searching => "JSON Search",
+            InputMode::JsonDetail | InputMode::JsonEdit if json_searching => "JSON Search",
             InputMode::JsonDetail => "JSON Detail",
             InputMode::JsonEdit => "JSON Edit",
             InputMode::CellDetail if is_cell_detail_searching => "Cell Detail Search",
@@ -354,7 +334,6 @@ impl KeyContext {
                 None
             },
             label,
-            is_sql_editing,
             browse,
             sql_confirmation,
             is_sql_completion_visible,
@@ -383,9 +362,6 @@ impl KeyContext {
     pub(super) fn supports_diagnostics(&self) -> bool {
         self.policy
             .is_enabled(FeatureRequirement::SqliteDiagnostics)
-    }
-    pub(super) fn supports_json_edit(&self) -> bool {
-        self.policy.is_enabled(FeatureRequirement::JsonDocumentEdit)
     }
     pub(super) fn supports_json_detail(&self) -> bool {
         self.policy

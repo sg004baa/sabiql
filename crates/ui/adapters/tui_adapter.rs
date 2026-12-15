@@ -6,7 +6,6 @@ use crossterm::execute;
 use crate::app::model::app_state::AppState;
 use crate::app::model::shared::help::HelpMode;
 use crate::app::model::shared::input_mode::InputMode;
-use crate::app::model::sql_editor::modal::SqlModalStatus;
 use crate::app::ports::outbound::renderer::{RenderOutput, RenderResult, Renderer};
 use crate::shell::layout::MainLayout;
 use crate::tui::TuiRunner;
@@ -66,7 +65,7 @@ fn uses_insert_cursor(state: &AppState) -> bool {
         InputMode::JsonDetail => state.json_detail.search().is_active(),
         InputMode::CellDetail => state.cell_detail.search().is_active(),
         InputMode::Help => matches!(state.ui.help().mode(), HelpMode::EditingFilter),
-        InputMode::SqlModal => matches!(state.sql_modal.status(), SqlModalStatus::Editing),
+        InputMode::SqlModal => state.sql_editor_active(),
         _ => false,
     }
 }

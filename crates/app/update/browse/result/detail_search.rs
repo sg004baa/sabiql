@@ -2,6 +2,7 @@ use crate::cmd::effect::Effect;
 use crate::model::app_state::AppState;
 use crate::model::shared::detail_view::DetailSearchState;
 use crate::model::shared::flash_timer::FlashId;
+use crate::model::shared::input_mode::InputMode;
 use crate::update::action::{CopyTarget, DetailTarget, SearchStep};
 use crate::update::helpers::find_text_matches;
 
@@ -84,6 +85,9 @@ fn search_mut(state: &mut AppState, target: DetailTarget) -> &mut DetailSearchSt
 
 fn yank_content(state: &AppState, target: DetailTarget) -> String {
     match target {
+        DetailTarget::JsonDetail if state.input_mode() == InputMode::JsonEdit => {
+            state.json_detail.editor().content().to_owned()
+        }
         DetailTarget::JsonDetail => state.json_detail.current_json_for_yank(),
         DetailTarget::CellDetail => state.cell_detail.content().to_string(),
     }

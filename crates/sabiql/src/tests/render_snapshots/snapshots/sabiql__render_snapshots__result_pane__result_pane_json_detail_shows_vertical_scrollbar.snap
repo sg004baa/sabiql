@@ -1,5 +1,5 @@
 ---
-source: src/tests/render_snapshots/result_pane.rs
+source: crates/sabiql/src/tests/render_snapshots/result_pane.rs
 expression: output
 ---
 ╭ JSON Detail ── settings──────────────────────────────────────────────────────╮
@@ -18,4 +18,4 @@ expression: output
 │  "key_19": "value_19",                                                      ││
 │  "key_2": "value_2",                                                        ▼│
 │✓ Valid JSON                                                                  │
-╰ y: Copy │ i/A: Insert │ /: Search │ Esc/q: Close ────────────────────────────╯
+╰ y: Copy │ e: Edit │ /: Search │ Esc/q: Close ────────────────────────────────╯

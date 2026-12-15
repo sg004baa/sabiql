@@ -80,7 +80,7 @@ fn injected_palette_changes_shell_modal_and_picker_styles() {
     );
 
     state.modal.set_mode(InputMode::SqlModal);
-    state.sql_modal.enter_normal();
+    state.sql_modal.reset_status();
     let sql_buffer = render_and_get_buffer_at_with_theme(&mut terminal, &mut state, now, &theme);
     let has_custom_sql_hint = has_cell(&sql_buffer, |cell| cell.fg == theme.component.modal.hint);
     assert!(
@@ -202,7 +202,6 @@ fn light_theme_applies_shell_and_sql_colors() {
         .sql_modal
         .editor_mut_for_input()
         .set_content("SELECT 42".to_string());
-    state.sql_modal.enter_editing();
     let sql_buffer =
         render_and_get_buffer_at_with_theme(&mut terminal, &mut state, now, &LIGHT_THEME);
     let has_light_keyword = has_cell(&sql_buffer, |cell| {

@@ -53,29 +53,15 @@ pub(super) fn render_editor(
         ));
     }
 
-    let is_normal = matches!(
-        state.sql_modal.status(),
-        SqlModalStatus::Normal | SqlModalStatus::Success(_) | SqlModalStatus::Error(_)
-    );
-
     let (cursor_row, cursor_col) = state.sql_modal.editor().cursor_to_position();
-    let cursor_kind = if is_normal {
-        CursorKind::Block
-    } else {
-        CursorKind::Insert
-    };
     let surface = ModalTextSurface {
         content,
         content_line_count: state.sql_modal.editor().content_line_count(),
         cursor_row,
         cursor_col,
         scroll_row: state.sql_modal.editor().scroll_row(),
-        cursor_kind,
-        empty_placeholder: if is_normal {
-            " No SQL query"
-        } else {
-            " Enter SQL query..."
-        },
+        cursor_kind: CursorKind::Insert,
+        empty_placeholder: " Enter SQL query...",
         base_style: Style::default(),
         current_line_style: Style::default().bg(theme.component.editor.current_line_bg),
     };

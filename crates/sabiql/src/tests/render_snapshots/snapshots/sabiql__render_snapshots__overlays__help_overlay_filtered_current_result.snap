@@ -1,33 +1,33 @@
 ---
-source: src/tests/render_snapshots/overlays.rs
+source: crates/sabiql/src/tests/render_snapshots/overlays.rs
 expression: output
 ---
 ╭ Help ───────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │Filter: copy                                                                                                     │
 │                                                                                                                 │
 │▸ Current: Result Pane                                                                                           │
-│  yy  Copy the active row values to clipboard (TSV)                                                              │
-│  Y   Copy the active cell value to clipboard                                                                    │
+│  yy      Copy the active row values to clipboard (TSV)                                                          │
+│  Y       Copy the active cell value to clipboard                                                                │
 │                                                                                                                 │
 │▸ Data Actions                                                                                                   │
-│  y   Copy DDL to clipboard                                                                                      │
-│  Y   Copy the active cell value to clipboard                                                                    │
-│  yy  Copy the active row values to clipboard (TSV)                                                              │
-│  y   Copy full JSON                                                                                             │
+│  y       Copy DDL to clipboard                                                                                  │
+│  Y       Copy the active cell value to clipboard                                                                │
+│  yy      Copy the active row values to clipboard (TSV)                                                          │
+│  y       Copy full JSON                                                                                         │
 │                                                                                                                 │
 │▸ Editing                                                                                                        │
-│  y   Copy query to clipboard                                                                                    │
+│  Ctrl+Y  Copy query to clipboard                                                                                │
+│  Ctrl+Y  Copy JSON draft                                                                                        │
 │                                                                                                                 │
 │▸ Connections                                                                                                    │
-│  y   Copy error to clipboard                                                                                    │
+│  y       Copy error to clipboard                                                                                │
 │                                                                                                                 │
 │▸ Advanced                                                                                                       │
-│  y   Copy full cell text                                                                                        │
-│  y   Copy displayed text to clipboard                                                                           │
-│  Y   Copy row as JSON to clipboard                                                                              │
-│  y   Copy to clipboard                                                                                          │
-│  y   Copy full JSON                                                                                             │
-│                                                                                                                 │
+│  y       Copy full cell text                                                                                    │
+│  y       Copy displayed text to clipboard                                                                       │
+│  Y       Copy row as JSON to clipboard                                                                          │
+│  y       Copy to clipboard                                                                                      │
+│  y       Copy full JSON                                                                                         │
 │                                                                                                                 │
 │                                                                                                                 │
 │                                                                                                                 │

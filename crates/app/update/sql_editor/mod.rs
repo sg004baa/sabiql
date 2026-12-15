@@ -44,15 +44,9 @@ mod tests {
     mod paste {
         use super::*;
 
-        fn editing_state() -> AppState {
-            let mut state = sql_modal_state();
-            state.sql_modal.enter_editing();
-            state
-        }
-
         #[test]
         fn preserves_newlines() {
-            let mut state = editing_state();
+            let mut state = sql_modal_state();
 
             reduce_sql_modal(
                 &mut state,
@@ -68,7 +62,7 @@ mod tests {
 
         #[test]
         fn normalizes_crlf() {
-            let mut state = editing_state();
+            let mut state = sql_modal_state();
 
             reduce_sql_modal(
                 &mut state,
@@ -84,7 +78,7 @@ mod tests {
 
         #[test]
         fn dismisses_completion() {
-            let mut state = editing_state();
+            let mut state = sql_modal_state();
             state.sql_modal.apply_completion_update(&[], 0, true);
 
             reduce_sql_modal(
@@ -101,7 +95,7 @@ mod tests {
 
         #[test]
         fn advances_cursor_with_multibyte() {
-            let mut state = editing_state();
+            let mut state = sql_modal_state();
             state
                 .sql_modal
                 .editor
@@ -122,7 +116,7 @@ mod tests {
 
         #[test]
         fn confirmation_paste_leaves_editor_unchanged() {
-            let mut state = editing_state();
+            let mut state = sql_modal_state();
             state
                 .sql_modal
                 .editor
@@ -146,7 +140,7 @@ mod tests {
         fn moves_down_without_scrolling_while_cursor_stays_inside_visible_rows() {
             let mut state = sql_modal_state();
             state.ui.terminal_height = 20;
-            state.sql_modal.enter_normal();
+            state.sql_modal.reset_status();
             state
                 .sql_modal
                 .editor
@@ -171,7 +165,7 @@ mod tests {
         fn scrolls_once_cursor_moves_past_visible_rows() {
             let mut state = sql_modal_state();
             state.ui.terminal_height = 20;
-            state.sql_modal.enter_normal();
+            state.sql_modal.reset_status();
             state
                 .sql_modal
                 .editor
@@ -482,12 +476,12 @@ mod tests {
         }
 
         #[test]
-        fn cancel_confirmation_returns_to_normal() {
+        fn cancel_confirmation_returns_to_ready() {
             let mut state = confirming_state("DROP TABLE users");
 
             reduce_sql_modal(&mut state, &Action::SqlModalCancelConfirm, Instant::now());
 
-            assert!(matches!(state.sql_modal.status(), SqlModalStatus::Normal));
+            assert!(matches!(state.sql_modal.status(), SqlModalStatus::Ready));
         }
 
         #[test]
@@ -658,12 +652,12 @@ mod tests {
         }
 
         #[test]
-        fn cancel_returns_to_normal() {
+        fn cancel_returns_to_ready() {
             let mut state = confirming_risk_state("DO $$ BEGIN RAISE NOTICE 'hi'; END $$");
 
             reduce_sql_modal(&mut state, &Action::SqlModalCancelConfirm, Instant::now());
 
-            assert_eq!(*state.sql_modal.status(), SqlModalStatus::Normal);
+            assert_eq!(*state.sql_modal.status(), SqlModalStatus::Ready);
         }
     }
 
@@ -739,49 +733,13 @@ mod tests {
         }
     }
 
-    mod normal_insert_mode {
+    mod editing_behavior {
         use super::*;
-
-        #[test]
-        fn append_insert_moves_to_line_end_and_transitions_to_editing() {
-            let mut state = sql_modal_state();
-            state.sql_modal.enter_normal();
-            state
-                .sql_modal
-                .editor
-                .set_content_with_cursor("abc\ndef".to_string(), 1);
-
-            reduce_sql_modal(&mut state, &Action::SqlModalAppendInsert, Instant::now());
-
-            assert_eq!(state.sql_modal.editor.cursor_to_position(), (0, 3));
-            assert_eq!(*state.sql_modal.status(), SqlModalStatus::Editing);
-        }
-
-        #[test]
-        fn enter_insert_transitions_to_editing() {
-            let mut state = sql_modal_state();
-
-            reduce_sql_modal(&mut state, &Action::SqlModalEnterInsert, Instant::now());
-
-            assert_eq!(*state.sql_modal.status(), SqlModalStatus::Editing);
-        }
-
-        #[test]
-        fn enter_normal_transitions_to_normal() {
-            let mut state = sql_modal_state();
-            state.sql_modal.enter_editing();
-            state.sql_modal.apply_completion_update(&[], 0, true);
-
-            reduce_sql_modal(&mut state, &Action::SqlModalEnterNormal, Instant::now());
-
-            assert_eq!(*state.sql_modal.status(), SqlModalStatus::Normal);
-            assert!(!state.sql_modal.completion().visible);
-        }
 
         #[test]
         fn vertical_move_after_edit_uses_current_column() {
             let mut state = sql_modal_state();
-            state.sql_modal.enter_normal();
+            state.sql_modal.reset_status();
             state
                 .sql_modal
                 .editor
@@ -797,7 +755,6 @@ mod tests {
             );
             assert_eq!(state.sql_modal.editor.cursor_to_position(), (1, 2));
 
-            reduce_sql_modal(&mut state, &Action::SqlModalEnterInsert, Instant::now());
             edit_text(
                 &mut state,
                 &Action::TextInput {
@@ -806,7 +763,6 @@ mod tests {
                 },
                 Instant::now(),
             );
-            reduce_sql_modal(&mut state, &Action::SqlModalEnterNormal, Instant::now());
             edit_text(
                 &mut state,
                 &Action::TextMoveCursor {
@@ -820,7 +776,7 @@ mod tests {
         }
 
         #[test]
-        fn open_sql_modal_starts_in_normal() {
+        fn open_sql_modal_starts_ready() {
             let mut state = AppState::new("test".to_string());
 
             reduce_sql_modal(
@@ -829,7 +785,7 @@ mod tests {
                 Instant::now(),
             );
 
-            assert_eq!(*state.sql_modal.status(), SqlModalStatus::Normal);
+            assert_eq!(*state.sql_modal.status(), SqlModalStatus::Ready);
         }
 
         #[test]
@@ -868,13 +824,13 @@ mod tests {
         }
 
         #[test]
-        fn ignored_in_normal_mode() {
+        fn paste_is_accepted_immediately() {
             let mut state = sql_modal_state();
             state.sql_modal.editor.set_content("original".to_string());
 
             paste_event(&mut state, "injected");
 
-            assert_eq!(state.sql_modal.editor.content(), "original");
+            assert_eq!(state.sql_modal.editor.content(), "originalinjected");
         }
     }
 

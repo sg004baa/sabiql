@@ -1,5 +1,5 @@
 ---
-source: src/tests/render_snapshots/overlays.rs
+source: crates/sabiql/src/tests/render_snapshots/overlays.rs
 expression: output
 ---
 ╭ SQL Editor ── [SQL] [Plan] [Compare] ╮
@@ -14,5 +14,5 @@ expression: output
 │                                      │
 │  ──────────────────────────────────  │
 │ ──────────────────────────────────── │
-│  [NORMAL]                     Ready  │
+│  [SQL]                        Ready  │
 ╰ e: Edit │ y: Yank │ Tab/⇧Tab: Switch ╯

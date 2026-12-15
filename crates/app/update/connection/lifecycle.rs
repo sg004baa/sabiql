@@ -19,7 +19,7 @@ use super::helpers::{
 
 fn clear_query_confirmation(state: &mut AppState) {
     state.confirm_dialog.take_intent();
-    state.sql_modal.enter_normal();
+    state.sql_modal.reset_status();
 }
 
 pub(in crate::update) fn switch_connection(
@@ -386,7 +386,6 @@ mod tests {
         #[test]
         fn pending_probe_blocks_adhoc_on_old_connection_and_discards_confirmation() {
             let mut state = active_mysql_state();
-            state.sql_modal.enter_editing();
             state.confirm_dialog.open(
                 "Confirm UPDATE",
                 "",
@@ -404,7 +403,7 @@ mod tests {
                 Some(&mysql_target("mysql-a", "a").endpoint)
             );
             assert!(state.session.pending_mysql_connection_probe().is_some());
-            assert!(matches!(state.sql_modal.status(), SqlModalStatus::Normal));
+            assert!(matches!(state.sql_modal.status(), SqlModalStatus::Ready));
             assert!(state.confirm_dialog.intent().is_none());
 
             state.modal.set_mode(InputMode::SqlModal);

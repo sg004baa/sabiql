@@ -3,7 +3,7 @@ source: crates/sabiql/src/tests/render_snapshots/overlays.rs
 expression: output
 ---
 ╭ SQL Editor ── [SQL] [Plan] ──────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│   No SQL query                                                                                                                   │
+│   Enter SQL query...                                                                                                             │
 │                                                                                                                                  │
 │                                                                                                                                  │
 │                                                                                                                                  │
@@ -31,5 +31,5 @@ expression: output
 │                                                                                                                                  │
 │                                                                                                                                  │
 │ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
-│  [NORMAL]                                                                                                                 Ready  │
-╰ ⌥Enter/F5: Run │ ^E: Explain │ i/A: Insert │ Tab/⇧Tab: Switch │ Esc/q: Close ────────────────────────────────────────────────────╯
+│  [SQL]                                                                                                                    Ready  │
+╰ ^E: External Edit │ ⌥Enter/F5: Run │ F6: Explain │ ^L: Clear │ ^O: History │ Esc: Close ─────────────────────────────────────────╯

@@ -4,9 +4,9 @@ use crate::cmd::effect::Effect;
 use crate::domain::generated_sql::{GenerateSqlKind, generate_sql};
 use crate::model::app_state::AppState;
 use crate::model::shared::input_mode::InputMode;
-use crate::model::sql_editor::modal::SqlModalStatus;
 use crate::policy::write::write_guardrails::stable_row_identity_for_preview;
 use crate::update::action::{Action, ExternalEditorTarget, ListMotion, ListTarget, ModalKind};
+use crate::update::browse::result::json::replace_json_draft;
 
 pub(super) fn reduce(state: &mut AppState, action: &Action, _now: Instant) -> Option<Vec<Effect>> {
     if let Some(effects) = super::connection::file_picker::reduce(state, action) {
@@ -47,13 +47,14 @@ pub(super) fn reduce(state: &mut AppState, action: &Action, _now: Instant) -> Op
         }
         Action::OpenExternalEditor(target) => {
             let content = match target {
-                ExternalEditorTarget::SqlEditor
-                    if state.input_mode() == InputMode::SqlModal
-                        && matches!(state.sql_modal.status(), SqlModalStatus::Editing) =>
-                {
+                ExternalEditorTarget::SqlEditor if state.sql_editor_active() => {
                     state.sql_modal.editor().content().to_string()
                 }
-                ExternalEditorTarget::JsonbEditor if state.input_mode() == InputMode::JsonEdit => {
+                ExternalEditorTarget::JsonbEditor
+                    if state.input_mode() == InputMode::JsonEdit
+                        && state.json_detail.is_active()
+                        && !state.json_detail.search().is_active() =>
+                {
                     state.json_detail.editor().content().to_string()
                 }
                 _ => return Some(vec![]),
@@ -74,8 +75,9 @@ pub(super) fn reduce(state: &mut AppState, action: &Action, _now: Instant) -> Op
             target: ExternalEditorTarget::JsonbEditor,
             content,
         } => {
-            state.json_detail.editor_mut().set_content(content.clone());
-            state.json_detail.validate_editor_content();
+            if state.input_mode() == InputMode::JsonEdit && state.json_detail.is_active() {
+                replace_json_draft(state, content.clone());
+            }
         }
         Action::ExternalEditorFailed(error) => state.messages.set_error(error.to_string()),
         _ => return None,
@@ -136,12 +138,16 @@ fn sql_for_selection(state: &AppState, kind: GenerateSqlKind) -> Option<String> 
 
 #[cfg(test)]
 mod tests {
+    use crate::domain::ConnectionId;
+    use crate::model::browse::json_detail::JsonDetailState;
+    use crate::test_support::endpoint;
     use std::sync::Arc;
 
     use super::*;
     use crate::domain::{
         QueryResult, QuerySource, QueryValue, Table, TableKindInfo, TableStorageAttributes,
     };
+    use crate::model::sql_editor::modal::SqlModalStatus;
     use crate::ports::inbound::{Key, KeyCombo};
     use crate::update::action::{CursorMove, InputTarget};
     use crate::update::input::keymap::{KeyContext, key_action};
@@ -233,7 +239,7 @@ mod tests {
         assert!(state.sql_modal.editor().content().contains("\"id\" = '1'"));
         assert!(state.sql_modal.editor().content().contains("\"id\" = '2'"));
         assert!(state.result_interaction.marked_rows().is_empty());
-        assert!(matches!(state.sql_modal.status(), SqlModalStatus::Editing));
+        assert!(matches!(state.sql_modal.status(), SqlModalStatus::Ready));
     }
 
     #[test]
@@ -278,8 +284,14 @@ mod tests {
         .unwrap();
         assert!(effects.is_empty());
         assert_eq!(state.sql_modal.editor().content(), "DELETE FROM users");
-        assert!(matches!(state.sql_modal.status(), SqlModalStatus::Editing));
-        state.json_detail.enter_edit();
+        assert!(matches!(state.sql_modal.status(), SqlModalStatus::Ready));
+        state.session.activate_connection(
+            &ConnectionId::new(),
+            "postgres",
+            &endpoint::postgres("postgres://localhost/test"),
+        );
+        state.json_detail = JsonDetailState::open(0, 0, "settings".into(), "{}".into());
+        state.modal.set_mode(InputMode::JsonEdit);
         reduce(
             &mut state,
             &Action::ExternalEditorFinished {

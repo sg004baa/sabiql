@@ -51,9 +51,9 @@ pub fn generate_sql(
                 postgres_sql::equality_predicate,
             ),
             DatabaseType::MySQL => (
-                mysql_sql::quote_identifier,
+                mysql_sql::editable_identifier,
                 mysql_sql::sql_literal,
-                mysql_sql::equality_predicate,
+                mysql_sql::editable_predicate,
             ),
             DatabaseType::SQLite => (
                 sqlite_sql::quote_ident,
@@ -78,14 +78,19 @@ pub fn generate_sql(
             .collect::<Vec<_>>()
             .join(" AND ")
     };
+    let row_filter = || {
+        identities
+            .iter()
+            .map(|pairs| format!("({})", where_row(pairs)))
+            .collect::<Vec<_>>()
+            .join(" OR ")
+    };
     Some(match kind {
         GenerateSqlKind::Select => {
-            let filter = identities
-                .iter()
-                .map(|pairs| format!("({})", where_row(pairs)))
-                .collect::<Vec<_>>()
-                .join(" OR ");
-            format!("SELECT {column_list}\nFROM {qualified}\nWHERE {filter};")
+            format!(
+                "SELECT {column_list}\nFROM {qualified}\nWHERE {};",
+                row_filter()
+            )
         }
         GenerateSqlKind::Insert => {
             let values = rows
@@ -124,7 +129,13 @@ pub fn generate_sql(
             DatabaseType::PostgreSQL => {
                 postgres_sql::build_bulk_delete_sql(schema, table, identities)
             }
-            DatabaseType::MySQL => mysql_sql::build_bulk_delete_sql(schema, table, identities),
+            DatabaseType::MySQL => {
+                let filter = match identities {
+                    [row] => where_row(row),
+                    _ => row_filter(),
+                };
+                format!("DELETE FROM {qualified}\nWHERE {filter};")
+            }
             DatabaseType::SQLite => sqlite_sql::build_bulk_delete_sql(table, identities),
         },
     })
@@ -133,6 +144,73 @@ pub fn generate_sql(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mysql_templates_render_raw_names_once_and_preserve_values_and_hidden_keys() {
+        let columns = ["id", "order", "a.b", "displayName"].map(str::to_string);
+        let rows = vec![vec![
+            QueryValue::SqlLiteral("7".into()),
+            QueryValue::Null,
+            QueryValue::text("a`b"),
+            QueryValue::text("Ada"),
+        ]];
+        let identities = vec![vec![
+            ("id".into(), QueryValue::SqlLiteral("7".into())),
+            ("group".into(), QueryValue::Null),
+        ]];
+        for (kind, expected) in [
+            (
+                GenerateSqlKind::Select,
+                "SELECT id, `order`, `a.b`, displayName\nFROM app.`user``data`\nWHERE (id = 7 AND `group` IS NULL);",
+            ),
+            (
+                GenerateSqlKind::Insert,
+                "INSERT INTO app.`user``data` (id, `order`, `a.b`, displayName)\nVALUES (7, NULL, 'a`b', 'Ada');",
+            ),
+            (
+                GenerateSqlKind::Update,
+                "UPDATE app.`user``data`\nSET `order` = NULL, `a.b` = 'a`b', displayName = 'Ada'\nWHERE id = 7 AND `group` IS NULL;",
+            ),
+            (
+                GenerateSqlKind::Delete,
+                "DELETE FROM app.`user``data`\nWHERE id = 7 AND `group` IS NULL;",
+            ),
+        ] {
+            let sql = generate_sql(
+                DatabaseType::MySQL,
+                kind,
+                "app",
+                "user`data",
+                &columns,
+                &rows,
+                &identities,
+            );
+            assert_eq!(sql.as_deref(), Some(expected));
+        }
+    }
+
+    #[test]
+    fn mysql_generated_sql_quotes_charset_introducers_but_keeps_other_underscore_names() {
+        let columns = ["_utf8mb4", "_foo2"].map(str::to_owned);
+        let rows = vec![vec![QueryValue::SqlLiteral("7".into()), QueryValue::Null]];
+        let identities = vec![vec![(
+            "_utf8mb4".into(),
+            QueryValue::SqlLiteral("7".into()),
+        )]];
+        let sql = generate_sql(
+            DatabaseType::MySQL,
+            GenerateSqlKind::Select,
+            "_latin1",
+            "_binary",
+            &columns,
+            &rows,
+            &identities,
+        );
+        assert_eq!(
+            sql.as_deref(),
+            Some("SELECT `_utf8mb4`, _foo2\nFROM `_latin1`.`_binary`\nWHERE (`_utf8mb4` = 7);")
+        );
+    }
 
     #[test]
     fn insert_preserves_null_text_numbers_and_binary_values() {

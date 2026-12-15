@@ -519,9 +519,6 @@ pub enum Action {
     InspectorPrevTab,
 
     // SQL editing
-    SqlModalAppendInsert,
-    SqlModalEnterInsert,
-    SqlModalEnterNormal,
     SqlModalYank,
     SqlModalNewLine,
     SqlModalInsertTab,
@@ -605,8 +602,7 @@ pub enum Action {
     },
     DetailYankAll(DetailTarget),
     JsonEnterEdit,
-    JsonAppendInsert,
-    JsonExitEdit,
+    JsonDiscardEdit,
 
     // Row Detail
     RowDetailYank,
@@ -692,7 +688,13 @@ impl Action {
                 target: DetailTarget::JsonDetail,
                 ..
             } => JsonDocumentDetail,
-            Self::JsonEnterEdit | Self::JsonAppendInsert | Self::JsonExitEdit => JsonDocumentEdit,
+            Self::JsonEnterEdit
+            | Self::JsonDiscardEdit
+            | Self::OpenExternalEditor(ExternalEditorTarget::JsonbEditor)
+            | Self::ExternalEditorFinished {
+                target: ExternalEditorTarget::JsonbEditor,
+                ..
+            } => JsonDocumentEdit,
             Self::ExplainRequest
             | Self::Scroll {
                 target: ScrollTarget::ExplainPlan,
@@ -729,11 +731,13 @@ impl Action {
         json_searching: bool,
     ) -> FeatureRequirement {
         match self {
-            Self::JsonExitEdit if mode == InputMode::JsonEdit => FeatureRequirement::None,
+            Self::JsonDiscardEdit if mode == InputMode::JsonEdit => FeatureRequirement::None,
             Self::DetailSearch {
                 target: DetailTarget::JsonDetail,
                 step: SearchStep::Exit,
-            } if mode == InputMode::JsonDetail && json_searching => FeatureRequirement::None,
+            } if matches!(mode, InputMode::JsonDetail | InputMode::JsonEdit) && json_searching => {
+                FeatureRequirement::None
+            }
             Self::BeginKeySequence(Prefix::G)
                 if matches!(mode, InputMode::JsonDetail | InputMode::JsonEdit) =>
             {
@@ -892,7 +896,7 @@ mod tests {
         let mut edit_state = AppState::new("test".to_string());
         edit_state.modal.set_mode(InputMode::JsonEdit);
         assert_eq!(
-            Action::JsonExitEdit.feature_requirement_for_state(&edit_state),
+            Action::JsonDiscardEdit.feature_requirement_for_state(&edit_state),
             FeatureRequirement::None
         );
 
@@ -910,7 +914,7 @@ mod tests {
 
         let normal_state = AppState::new("test".to_string());
         assert_eq!(
-            Action::JsonExitEdit.feature_requirement_for_state(&normal_state),
+            Action::JsonDiscardEdit.feature_requirement_for_state(&normal_state),
             FeatureRequirement::JsonDocumentEdit
         );
     }

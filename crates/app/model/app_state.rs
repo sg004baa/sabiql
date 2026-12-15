@@ -34,7 +34,7 @@ use crate::model::shared::settings::SettingsState;
 use crate::model::shared::text_input::TextInputState;
 use crate::model::shared::ui_state::{UiState, scroll_max_offset};
 use crate::model::shared::viewport::max_scroll_offset;
-use crate::model::sql_editor::modal::SqlModalContext;
+use crate::model::sql_editor::modal::{SqlModalContext, SqlModalTab};
 use crate::model::sql_editor::query_history::QueryHistoryPickerState;
 use crate::model::sqlite::diagnostics::SqliteDiagnosticsState;
 use crate::model::table_detail_cache::TableDetailCache;
@@ -456,6 +456,16 @@ impl AppState {
                 || !self.session.can_reenter_connection_setup()
                 || (self.session.active_database_type() == Some(DatabaseType::MySQL)
                     && self.connection_error.can_retry()))
+    }
+
+    pub fn sql_editor_active(&self) -> bool {
+        self.input_mode() == InputMode::SqlModal
+            && self.sql_modal.is_interactive()
+            && self
+                .session
+                .active_engine_feature_profile()
+                .normalize_sql_modal_tab(self.sql_modal.active_tab())
+                == SqlModalTab::Sql
     }
 
     pub fn can_open_query_history(&self) -> bool {

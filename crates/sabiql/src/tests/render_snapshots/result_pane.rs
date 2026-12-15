@@ -2,7 +2,7 @@ use super::*;
 use harness::{table_detail_loaded_state, with_current_result};
 use sabiql_app::model::app_state::AppState;
 use sabiql_app::ports::inbound::{InputEvent, Key, KeyCombo};
-use sabiql_app::update::action::{Action, CursorMove, InputTarget, ModalKind};
+use sabiql_app::update::action::{Action, ModalKind};
 use sabiql_app::update::input::handle_event;
 use sabiql_app::update::reducer::reduce;
 use sabiql_domain::{Column, ConnectionId, DatabaseMetadata, QueryResult, TableSummary};
@@ -461,12 +461,13 @@ fn json_detail_border_tracks_input_during_mode_transitions() {
     let search_view = render_to_string(&mut terminal, &mut state);
     assert!(search_view.contains("Enter: Confirm") && search_view.contains("Esc: Cancel"));
     assert!(!search_view.contains("i/A: Insert"));
-    for key in [Key::Esc, Key::Char('i')] {
+    for key in [Key::Esc, Key::Char('e')] {
         let action = handle_event(InputEvent::Key(KeyCombo::plain(key)), &state);
         reduce(&mut state, action, now);
     }
     let edit_view = render_to_string(&mut terminal, &mut state);
-    assert!(edit_view.contains("Esc: Normal"));
+    assert!(edit_view.contains("Esc: Keep draft"));
+    assert!(edit_view.contains("^E: External Edit"));
     assert!(!edit_view.contains("i/A: Insert"));
 }
 
@@ -541,25 +542,7 @@ fn result_pane_json_edit_mode() {
     let (mut state, now) = json_detail_state();
     let mut terminal = create_test_terminal();
 
-    reduce(&mut state, Action::OpenModal(ModalKind::JsonDetail), now);
-    assert_eq!(state.input_mode(), InputMode::JsonDetail);
-    reduce(
-        &mut state,
-        Action::TextMoveCursor {
-            target: InputTarget::JsonEdit,
-            direction: CursorMove::Down,
-        },
-        now,
-    );
-    reduce(
-        &mut state,
-        Action::TextMoveCursor {
-            target: InputTarget::JsonEdit,
-            direction: CursorMove::Right,
-        },
-        now,
-    );
-    reduce(&mut state, Action::JsonEnterEdit, now);
+    reduce(&mut state, Action::ResultEnterCellEdit, now);
     assert_eq!(state.input_mode(), InputMode::JsonEdit);
 
     let output = render_modal_to_string(&mut terminal, &mut state);
