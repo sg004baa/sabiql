@@ -1,4 +1,4 @@
-use crate::domain::ddl::generate_ddl;
+use crate::domain::ddl::inspector_ddl;
 use crate::domain::{
     ColumnGenerationKind, DatabaseType, ForeignKey, Index, IndexType, RlsInfo, Table,
 };
@@ -294,7 +294,7 @@ impl InspectorViewModel {
             }
             InspectorTab::Ddl => (
                 InspectorSection::Ddl {
-                    rows: generate_ddl(database_type, table)
+                    rows: inspector_ddl(database_type, table)
                         .lines()
                         .map(str::to_string)
                         .collect(),
@@ -570,7 +570,7 @@ mod tests {
     }
 
     fn ddl_line_count(table: &Table) -> usize {
-        generate_ddl(DatabaseType::PostgreSQL, table)
+        inspector_ddl(DatabaseType::PostgreSQL, table)
             .lines()
             .count()
     }

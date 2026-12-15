@@ -448,13 +448,13 @@ fn inspector_info_tab_for_mysql_shows_storage_attributes() {
 }
 
 #[test]
-fn inspector_ddl_tab_uses_source_ddl() {
+fn inspector_mysql_ddl_keeps_source_with_minimal_quotes() {
     let mut state = harness::explorer_selected_state();
     let mut terminal = create_test_terminal();
 
     let mut table = fixtures::sample_postgres_table_detail();
     table.source_ddl = Some(
-        "CREATE VIRTUAL TABLE users USING fts5(name, email);\n-- source ddl is not rebuilt"
+        "CREATE TABLE `users` (\n  `id` int,\n  `select` varchar(64) DEFAULT '`literal`'\n) ENGINE=InnoDB"
             .to_string(),
     );
     let _ = state.session.set_table_detail(table, 0);

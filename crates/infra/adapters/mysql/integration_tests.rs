@@ -281,7 +281,7 @@ mod metadata_fetch {
         MYSQL_FIXTURE_TABLE, MySqlTestDb, mysql_integration_config, with_mysql_test_db,
     };
     use sabiql_app::ports::outbound::{AccessMode, MetadataProvider};
-    use sabiql_domain::ddl::generate_ddl;
+    use sabiql_domain::ddl::{generate_ddl, inspector_ddl};
     use sabiql_domain::{DatabaseType, FkAction, IndexType, TableKind};
 
     #[tokio::test]
@@ -624,6 +624,55 @@ mod metadata_fetch {
                     ));
                 }
                 Ok(())
+            })
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires Oracle MySQL 8.4 server and CLI"]
+    async fn mysql_inspector_ddl_round_trips_native_table_definition() {
+        const TABLE: &str = "mysql_inspector_ddl_roundtrip";
+        with_mysql_test_db(|db| {
+            Box::pin(async move {
+                let qualified = format!("sabiql_test.{TABLE}");
+                let drop = format!("DROP TABLE IF EXISTS {qualified}");
+                db.run_cli_script(&drop).await?;
+                let result = async {
+                    db.run_cli_script(&format!(
+                        "CREATE TABLE {qualified} (\n                         `id` int PRIMARY KEY, `order` int NOT NULL DEFAULT 0, `_utf8mb4` int,\n                         `value_text` varchar(30) DEFAULT '`ordinary`' COMMENT '`keep me`',\n                         `calc` int GENERATED ALWAYS AS ((`id` + 1)) STORED,\n                         KEY `by_value` (`value_text`), KEY `count` (`order`),\n                         CONSTRAINT `positive_id` CHECK ((`id` > 0)))\n                         ENGINE=InnoDB COMMENT='`table note`'"
+                    ))
+                    .await?;
+                    let original = db
+                        .adapter()
+                        .fetch_table_detail(db.config(), "sabiql_test", TABLE)
+                        .await
+                        .map_err(|error| format!("{error:?}"))?;
+                    let ddl = inspector_ddl(DatabaseType::MySQL, &original);
+                    if !ddl.starts_with(&format!("CREATE TABLE {TABLE} ("))
+                        || !ddl.contains("KEY by_value (value_text)")
+                    {
+                        return Err(format!("ordinary identifiers were not shortened: {ddl}"));
+                    }
+                    for expected in ["`order`", "`_utf8mb4`", "`count`", "'`ordinary`'", "'`keep me`'"] {
+                        if !ddl.contains(expected) {
+                            return Err(format!("the Inspector changed {expected}: {ddl}"));
+                        }
+                    }
+                    db.run_cli_script(&drop).await?;
+                    db.run_cli_script(&format!("USE sabiql_test; {ddl}")).await?;
+                    let recreated = db
+                        .adapter()
+                        .fetch_table_detail(db.config(), "sabiql_test", TABLE)
+                        .await
+                        .map_err(|error| format!("{error:?}"))?;
+                    if recreated.source_ddl() != original.source_ddl() {
+                        return Err("the recreated table definition differs from the source".into());
+                    }
+                    Ok(())
+                }.await;
+                let cleanup = db.run_cli_script(&drop).await.map(|_| ());
+                result.and(cleanup)
             })
         })
         .await;

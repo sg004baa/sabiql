@@ -1,5 +1,6 @@
 mod classifier;
 mod identifier;
+mod inspector;
 mod lexer;
 mod side_effect;
 pub(crate) mod sql;
@@ -11,6 +12,7 @@ pub use sql::{
 };
 
 pub use identifier::editable_identifier;
+pub(crate) use inspector::format_inspector_ddl;
 pub(crate) use sql::{editable_predicate, sql_literal};
 
 use lexer::TokenKind;

@@ -39,7 +39,7 @@ Safety follows a plan-before-apply flow familiar from Terraform: inline edits an
 
 The SQL tab accepts text immediately. Use `Ctrl+E` to edit the draft in `$EDITOR` (for example, Vim). Returning from the editor never runs the query. Use `F5` or `Alt+Enter` to run it, `F6` for EXPLAIN, and `F7` or `Shift+Tab` to change tabs. `Ctrl+O` opens history and `Ctrl+Y` copies the query. `Esc` dismisses completion first, then closes the editor.
 
-MySQL completion and generated SQL leave ordinary names bare (for example, `app.users`) and keep backticks for reserved words and special characters.
+MySQL completion and generated SQL leave ordinary names bare (for example, `app.users`) and keep backticks for reserved words and special characters. The Inspector's DDL tab and its `y` copy use the same conservative formatting for object names, column declarations, and key names. Defaults, expressions, comments, and view query bodies are preserved.
 
 To edit a PostgreSQL or MySQL JSON cell, press `i` on the selected cell, or `e` from JSON Detail. The editor accepts text immediately. Use `Ctrl+E` for `$EDITOR`, `Ctrl+F` to search, `Esc` to keep a draft in the grid, or `Ctrl+G` to discard changes made in the editor. The draft is only written after opening and confirming the normal write preview.
 

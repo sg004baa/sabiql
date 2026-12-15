@@ -1,7 +1,7 @@
 mod postgres;
 mod sqlite;
 
-use crate::{DatabaseType, Table};
+use crate::{DatabaseType, Table, mysql_sql};
 
 pub fn generate_ddl(database_type: DatabaseType, table: &Table) -> String {
     match database_type {
@@ -11,9 +11,18 @@ pub fn generate_ddl(database_type: DatabaseType, table: &Table) -> String {
     }
 }
 
+/// DDL shown and copied in the Inspector. Leave the native source DDL intact.
+pub fn inspector_ddl(database_type: DatabaseType, table: &Table) -> String {
+    if database_type == DatabaseType::MySQL {
+        mysql_sql::format_inspector_ddl(table.source_ddl().unwrap_or_default())
+    } else {
+        generate_ddl(database_type, table)
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::generate_ddl;
+    use super::{generate_ddl, inspector_ddl};
     use crate::DatabaseType;
     use crate::test_support::table;
 
@@ -24,5 +33,13 @@ mod tests {
         table.source_ddl = Some(source_ddl.to_string());
 
         assert_eq!(generate_ddl(DatabaseType::MySQL, &table), source_ddl);
+        assert_eq!(
+            inspector_ddl(DatabaseType::MySQL, &table),
+            "CREATE TABLE users (id INT)"
+        );
+        assert_eq!(table.source_ddl(), Some(source_ddl));
+        for engine in [DatabaseType::PostgreSQL, DatabaseType::SQLite] {
+            assert_eq!(inspector_ddl(engine, &table), generate_ddl(engine, &table));
+        }
     }
 }
