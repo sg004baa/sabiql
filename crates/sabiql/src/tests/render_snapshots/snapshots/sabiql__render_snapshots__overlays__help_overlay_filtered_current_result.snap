@@ -17,6 +17,7 @@ expression: output
 │                                                                                                                 │
 │▸ Editing                                                                                                        │
 │  Ctrl+Y  Copy query to clipboard                                                                                │
+│  Ctrl+Y  Copy JSON draft                                                                                        │
 │                                                                                                                 │
 │▸ Connections                                                                                                    │
 │  y       Copy error to clipboard                                                                                │
@@ -27,7 +28,6 @@ expression: output
 │  Y       Copy row as JSON to clipboard                                                                          │
 │  y       Copy to clipboard                                                                                      │
 │  y       Copy full JSON                                                                                         │
-│                                                                                                                 │
 │                                                                                                                 │
 │                                                                                                                 │
 │                                                                                                                 │

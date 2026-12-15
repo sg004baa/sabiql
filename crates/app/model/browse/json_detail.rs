@@ -99,7 +99,6 @@ impl JsonDetailState {
 
     pub fn enter_edit(&mut self) {
         self.search.deactivate();
-        self.validation_error = None;
     }
 
     pub fn current_json_for_yank(&self) -> String {

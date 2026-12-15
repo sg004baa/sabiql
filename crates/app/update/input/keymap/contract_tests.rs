@@ -58,7 +58,7 @@ fn check_state(state: &mut AppState) {
                     Trigger::WithAlt(key) => (KeyCombo::alt(key), None),
                     Trigger::WithCtrl(key) => (KeyCombo::ctrl(key), None),
                     Trigger::Sequence { prefix, second, .. } => (second, Some(prefix)),
-                    Trigger::Text | Trigger::AnyText => (KeyCombo::plain(Key::Char('x')), None),
+                    Trigger::Text => (KeyCombo::plain(Key::Char('x')), None),
                     Trigger::Command { .. } => continue,
                 };
                 let previous = state.ui.key_sequence;
@@ -117,7 +117,7 @@ fn check_state(state: &mut AppState) {
             && binding
                 .triggers(preset)
                 .iter()
-                .any(|trigger| matches!(trigger, Trigger::Text | Trigger::AnyText))
+                .any(|trigger| matches!(trigger, Trigger::Text))
     });
     if accepts_text {
         for ch in ' '..='~' {
@@ -127,7 +127,7 @@ fn check_state(state: &mut AppState) {
                 .filter(|binding| binding.enabled(&context))
                 .any(|binding| {
                     binding.triggers(preset).iter().any(|trigger| {
-                        !matches!(trigger, Trigger::Text | Trigger::AnyText)
+                        !matches!(trigger, Trigger::Text)
                             && matches_combo(*trigger, KeyCombo::plain(Key::Char(ch)))
                     })
                 });

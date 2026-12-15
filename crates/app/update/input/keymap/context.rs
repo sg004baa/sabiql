@@ -316,7 +316,7 @@ impl KeyContext {
             InputMode::ConnectionSelector => "Connection Selector",
             InputMode::ErTablePicker => "ER Table Picker",
             InputMode::QueryHistoryPicker => "Query History Picker",
-            InputMode::JsonDetail if json_searching => "JSON Search",
+            InputMode::JsonDetail | InputMode::JsonEdit if json_searching => "JSON Search",
             InputMode::JsonDetail => "JSON Detail",
             InputMode::JsonEdit => "JSON Edit",
             InputMode::CellDetail if is_cell_detail_searching => "Cell Detail Search",
@@ -362,9 +362,6 @@ impl KeyContext {
     pub(super) fn supports_diagnostics(&self) -> bool {
         self.policy
             .is_enabled(FeatureRequirement::SqliteDiagnostics)
-    }
-    pub(super) fn supports_json_edit(&self) -> bool {
-        self.policy.is_enabled(FeatureRequirement::JsonDocumentEdit)
     }
     pub(super) fn supports_json_detail(&self) -> bool {
         self.policy

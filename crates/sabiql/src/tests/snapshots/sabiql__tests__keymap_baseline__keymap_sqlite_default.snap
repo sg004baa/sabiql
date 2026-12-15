@@ -328,11 +328,11 @@ footer:
 help: Esc / q: Close JSON detail
 palette: see Normal
 ## JsonEdit
-JsonExitEdit: Esc
-OpenExternalEditor(JsonbEditor): ^'e'
+CloseModal(JsonDetail): Esc, ⇧Esc
+JsonDiscardEdit: ^'g', ^⌥'g', ^⇧'g'
 footer: 
-help: Ctrl+E: Edit JSON in $EDITOR
-help: Esc: Return to Normal mode
+help: Esc: Return to the grid with the JSON draft
+help: Ctrl+G: Return to the grid without staging JSON edits
 palette: see Normal
 ## CellDetail
 CloseModal(CellDetail): 'q', Esc

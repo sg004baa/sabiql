@@ -281,7 +281,6 @@ fn json_edit_uses_terminal_cursor_without_fake_glyph() {
 fn json_search_cursor_uses_display_width_for_wide_chars() {
     let (mut state, now) = json_detail_state();
     let mut terminal = create_test_terminal();
-    reduce(&mut state, Action::JsonExitEdit, now);
     reduce(
         &mut state,
         Action::DetailSearch {

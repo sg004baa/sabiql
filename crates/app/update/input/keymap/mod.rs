@@ -96,7 +96,7 @@ fn scope_rows(context: &KeyContext) -> Option<&'static [model::Row]> {
         InputMode::ConnectionSelector => &connection_selector::ROWS,
         InputMode::ErTablePicker => &pickers::ER_ROWS,
         InputMode::QueryHistoryPicker => &pickers::HISTORY_ROWS,
-        InputMode::JsonDetail if context.json_searching => &json_search::ROWS,
+        InputMode::JsonDetail | InputMode::JsonEdit if context.json_searching => &json_search::ROWS,
         InputMode::JsonDetail => &json_view::ROWS,
         InputMode::JsonEdit => &json_edit::ROWS,
         InputMode::CellDetail if context.is_cell_detail_searching => &cell_detail::SEARCHING,

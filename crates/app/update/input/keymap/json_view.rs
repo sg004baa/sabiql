@@ -43,12 +43,9 @@ pub(super) static ROWS: LazyLock<Vec<Row>> = LazyLock::new(|| {
             ],
         ),
         Row::new(
-            vec![
-                shifted(Action::JsonEnterEdit, Key::Char('i')),
-                shifted(Action::JsonAppendInsert, Key::Char('A')),
-            ],
-            "Insert",
-            "Enter Insert mode / append at line end",
+            vec![shifted(Action::JsonEnterEdit, Key::Char('e'))],
+            "Edit",
+            "Open JSON editor",
             view,
         ),
         Row::new(

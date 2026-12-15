@@ -41,6 +41,8 @@ The SQL tab accepts text immediately. Use `Ctrl+E` to edit the draft in `$EDITOR
 
 MySQL completion and generated SQL leave ordinary names bare (for example, `app.users`) and keep backticks for reserved words and special characters.
 
+To edit a PostgreSQL or MySQL JSON cell, press `i` on the selected cell, or `e` from JSON Detail. The editor accepts text immediately. Use `Ctrl+E` for `$EDITOR`, `Ctrl+F` to search, `Esc` to keep a draft in the grid, or `Ctrl+G` to discard changes made in the editor. The draft is only written after opening and confirming the normal write preview.
+
 Press `?` while browsing to see all commands and keybindings.
 
 ## Installation

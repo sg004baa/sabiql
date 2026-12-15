@@ -28,7 +28,6 @@ pub(super) enum Trigger {
         aliases: &'static [&'static str],
     },
     Text,
-    AnyText,
 }
 
 #[derive(Clone)]
@@ -95,15 +94,6 @@ impl Binding {
     pub(super) fn text(target: InputTarget) -> Self {
         Self {
             triggers: vec![Trigger::Text],
-            ide_triggers: None,
-            output: Output::Text(target),
-            condition: None,
-        }
-    }
-
-    pub(super) fn text_any_modifiers(target: InputTarget) -> Self {
-        Self {
-            triggers: vec![Trigger::AnyText],
             ide_triggers: None,
             output: Output::Text(target),
             condition: None,
@@ -512,7 +502,7 @@ fn winner(rows: &[Row], context: &KeyContext, trigger: Trigger) -> Option<(usize
                             Trigger::WithCtrl(key) => {
                                 matches_combo(*candidate, KeyCombo::ctrl(key))
                             }
-                            Trigger::Text | Trigger::AnyText => {
+                            Trigger::Text => {
                                 matches_combo(*candidate, KeyCombo::plain(Key::Char('x')))
                             }
                             Trigger::Command { .. } | Trigger::Sequence { .. } => {
@@ -546,7 +536,6 @@ fn matches_combo(trigger: Trigger, combo: KeyCombo) -> bool {
                 && (!combo.modifiers.contains(Modifiers::CTRL)
                     || combo.modifiers.contains(Modifiers::ALT))
         }
-        Trigger::AnyText => matches!(combo.key, Key::Char(_)),
     }
 }
 
@@ -593,7 +582,7 @@ fn name(trigger: Trigger, long: bool) -> String {
             );
         }
         Trigger::Command { name, .. } => return format!(":{name}"),
-        Trigger::Text | Trigger::AnyText => return "type".to_string(),
+        Trigger::Text => return "type".to_string(),
     };
     let mut result = String::new();
     if combo.modifiers.contains(Modifiers::CTRL) {

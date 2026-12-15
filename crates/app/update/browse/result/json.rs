@@ -6,7 +6,6 @@ use crate::model::shared::input_mode::InputMode;
 use crate::model::shared::key_sequence::KeySequenceState;
 use crate::model::shared::ui_state::DEFAULT_JSON_DETAIL_EDITOR_VISIBLE_ROWS;
 use crate::policy::preview_cell_text::CellPresentationPolicy;
-use crate::update::action::CursorMove;
 
 use crate::model::shared::text_input::TextEdit;
 use crate::update::helpers::{EditGuardrailError, editable_preview_base, ensure_column_writable};
@@ -76,64 +75,83 @@ pub(in crate::update) fn open_modal_json_detail(state: &mut AppState) -> Vec<Eff
 }
 
 pub(in crate::update) fn close_modal_json_detail(state: &mut AppState) -> Vec<Effect> {
-    apply_pending_edit_as_draft(state);
-    state.json_detail.close();
-    state.modal.pop_mode();
+    if state.input_mode() == InputMode::JsonEdit {
+        apply_pending_edit_as_draft(state);
+    }
+    discard_json_modal(state);
+    vec![]
+}
+
+pub(super) fn open_json_editor(state: &mut AppState) -> Vec<Effect> {
+    open_modal_json_detail(state);
+    if state.input_mode() == InputMode::JsonDetail && !try_enter_json_editor(state) {
+        discard_json_modal(state);
+    }
     vec![]
 }
 
 pub(in crate::update) fn json_enter_edit(state: &mut AppState) -> Vec<Effect> {
+    if state.input_mode() == InputMode::JsonDetail {
+        try_enter_json_editor(state);
+    }
+    vec![]
+}
+
+fn try_enter_json_editor(state: &mut AppState) -> bool {
     if state.session.is_read_only() {
         state
             .messages
             .set_error("Read-only mode: editing is disabled".to_string());
-        return vec![];
+        return false;
     }
     if let Err(reason) = ensure_json_column_writable(state) {
         state.messages.set_error(reason.to_string());
-        return vec![];
+        return false;
     }
     state.json_detail.enter_edit();
     state.modal.replace_mode(InputMode::JsonEdit);
+    true
+}
+
+pub(in crate::update) fn discard_json_edit(state: &mut AppState) -> Vec<Effect> {
+    if state.input_mode() == InputMode::JsonEdit {
+        discard_json_modal(state);
+    }
     vec![]
 }
 
-pub(in crate::update) fn json_append_insert(state: &mut AppState) -> Vec<Effect> {
-    if state.session.is_read_only() {
-        state
-            .messages
-            .set_error("Read-only mode: editing is disabled".to_string());
-        return vec![];
-    }
-    if let Err(reason) = ensure_json_column_writable(state) {
-        state.messages.set_error(reason.to_string());
-        return vec![];
-    }
-    state
-        .json_detail
-        .editor_mut()
-        .move_cursor(CursorMove::LineEnd);
-    update_editor_scroll(state);
-    state.json_detail.enter_edit();
-    state.modal.replace_mode(InputMode::JsonEdit);
-    vec![]
-}
-
-pub(in crate::update) fn json_exit_edit(state: &mut AppState) -> Vec<Effect> {
-    state.modal.replace_mode(InputMode::JsonDetail);
-    vec![]
+fn discard_json_modal(state: &mut AppState) {
+    state.json_detail.close();
+    state.modal.pop_mode();
 }
 
 pub(in crate::update) fn paste_json_edit(state: &mut AppState, text: String) -> Vec<Effect> {
     state.json_detail.editor_mut().insert_str(&text);
     update_editor_scroll(state);
-    state.json_detail.validate_editor_content();
+    finish_json_text_change(state);
     vec![]
 }
 
 fn ensure_json_column_writable(state: &AppState) -> Result<(), EditGuardrailError> {
-    let (_, identity) = editable_preview_base(state)?;
+    let (result, identity) = editable_preview_base(state)?;
+    if identity
+        .identity_pairs_for_row(result, state.json_detail.row())
+        .is_none()
+    {
+        return Err(EditGuardrailError::StableKeyColumnsMissing);
+    }
     ensure_column_writable(state, state.json_detail.column_name(), &identity)
+}
+
+pub(in crate::update) fn replace_json_draft(state: &mut AppState, content: String) {
+    state.json_detail.editor_mut().set_content(content);
+    update_editor_scroll(state);
+    finish_json_text_change(state);
+}
+
+fn finish_json_text_change(state: &mut AppState) {
+    state.json_detail.validate_editor_content();
+    state.json_detail.search_mut().reset();
 }
 
 pub(super) fn jump_to_current_match(state: &mut AppState) {
@@ -194,7 +212,7 @@ pub(in crate::update) fn edit_json_text(state: &mut AppState, edit: TextEdit) {
             .apply_editor_edit(edit, visible_rows)
     };
     if edited {
-        state.json_detail.validate_editor_content();
+        finish_json_text_change(state);
     } else if matches!(edit, TextEdit::MoveCursor(_)) {
         state.ui.key_sequence = KeySequenceState::Idle;
     }
@@ -583,24 +601,7 @@ mod tests {
         }
 
         #[test]
-        fn append_insert_moves_to_current_line_end_before_editing() {
-            let mut state = state_with_json_value(r#"{"items":["admin","writer"]}"#);
-            open_detail(&mut state);
-            state
-                .json_detail
-                .editor_mut()
-                .set_content_with_cursor("abc\ndef".to_string(), 1);
-
-            route(&mut state, Action::JsonAppendInsert, Instant::now());
-
-            assert_eq!(state.input_mode(), InputMode::JsonEdit);
-            assert_eq!(state.json_detail.editor().cursor_to_position(), (0, 3));
-        }
-
-        #[rstest]
-        #[case::insert(Action::JsonEnterEdit)]
-        #[case::append(Action::JsonAppendInsert)]
-        fn generated_column_rejects_edit(#[case] action: Action) {
+        fn generated_column_rejects_edit() {
             let mut state = state_with_json_cell();
             state.session.set_table_detail_raw(Some(Table {
                 columns: vec![
@@ -617,7 +618,7 @@ mod tests {
             }));
             open_detail(&mut state);
 
-            route(&mut state, action, Instant::now());
+            route(&mut state, Action::JsonEnterEdit, Instant::now());
 
             assert_eq!(state.input_mode(), InputMode::JsonDetail);
             assert!(!state.json_detail.search().is_active());
@@ -707,16 +708,14 @@ mod tests {
             assert_eq!(state.ui.key_sequence.pending_prefix(), None);
         }
 
-        #[rstest]
-        #[case::insert(Action::JsonEnterEdit)]
-        #[case::append(Action::JsonAppendInsert)]
-        fn read_only_mode_rejects_edit_without_moving_cursor(#[case] action: Action) {
+        #[test]
+        fn read_only_mode_rejects_edit_without_moving_cursor() {
             let mut state = state_with_json_cell();
             open_detail(&mut state);
             state.session.enable_read_only();
             let cursor_before = state.json_detail.editor().cursor();
 
-            route(&mut state, action, Instant::now());
+            route(&mut state, Action::JsonEnterEdit, Instant::now());
 
             assert_eq!(state.input_mode(), InputMode::JsonDetail);
             assert_eq!(state.json_detail.editor().cursor(), cursor_before);
@@ -724,32 +723,21 @@ mod tests {
         }
 
         #[test]
-        fn exit_edit_returns_to_viewing_mode() {
-            let mut state = state_with_json_cell();
-            open_detail(&mut state);
-            route(&mut state, Action::JsonEnterEdit, Instant::now());
-
-            route(&mut state, Action::JsonExitEdit, Instant::now());
-
-            assert_eq!(state.input_mode(), InputMode::JsonDetail);
-            assert!(!state.json_detail.search().is_active());
-            assert!(state.json_detail.is_active());
-        }
-
-        #[test]
-        fn reenter_edit_with_pending_changes_preserves_existing_cursor() {
+        fn discard_edit_closes_without_staging_a_draft() {
             let mut state = state_with_json_cell();
             open_detail(&mut state);
             route(&mut state, Action::JsonEnterEdit, Instant::now());
             state
                 .json_detail
                 .editor_mut()
-                .set_content_with_cursor(r#"{"theme":"light","count":5}"#.to_string(), 7);
-            route(&mut state, Action::JsonExitEdit, Instant::now());
+                .set_content(r#"{"theme":"light"}"#.to_owned());
 
-            route(&mut state, Action::JsonEnterEdit, Instant::now());
+            let effects = route(&mut state, Action::JsonDiscardEdit, Instant::now());
 
-            assert_eq!(state.json_detail.editor().cursor(), 7);
+            assert!(effects.is_empty());
+            assert_eq!(state.input_mode(), InputMode::Normal);
+            assert!(!state.json_detail.is_active());
+            assert!(!state.result_interaction.cell_edit().has_pending_draft());
         }
 
         #[test]
@@ -761,7 +749,6 @@ mod tests {
                 .json_detail
                 .editor_mut()
                 .set_content(r#"{"theme":"light","count":5}"#.to_string());
-            route(&mut state, Action::JsonExitEdit, Instant::now());
 
             route(
                 &mut state,
@@ -779,7 +766,6 @@ mod tests {
             let mut state = state_with_json_cell();
             open_detail(&mut state);
             route(&mut state, Action::JsonEnterEdit, Instant::now());
-            route(&mut state, Action::JsonExitEdit, Instant::now());
 
             route(
                 &mut state,
@@ -1085,6 +1071,104 @@ mod tests {
         }
     }
 
+    mod keyboard_workflow {
+        use super::*;
+        use crate::model::shared::settings::KeymapPreset;
+        use crate::ports::inbound::{InputEvent, Key, KeyCombo};
+        use crate::update::action::ExternalEditorTarget;
+        use crate::update::input::handle_event;
+
+        fn dispatch(state: &mut AppState, event: InputEvent) -> Vec<Effect> {
+            let action = handle_event(event, state);
+            route(state, action, Instant::now())
+        }
+
+        fn key(state: &mut AppState, key: KeyCombo) -> Vec<Effect> {
+            dispatch(state, InputEvent::Key(key))
+        }
+
+        #[test]
+        fn editing_starts_immediately_and_editor_return_is_only_a_draft() {
+            for preset in [KeymapPreset::Default, KeymapPreset::Ide] {
+                for mut state in [
+                    state_with_json_cell(),
+                    state_with_mysql_json_value(r#"{"a":1}"#),
+                ] {
+                    state.settings.load_keymap_preset(preset);
+                    assert!(
+                        route(&mut state, Action::ResultEnterCellEdit, Instant::now()).is_empty()
+                    );
+                    assert_eq!(state.input_mode(), InputMode::JsonEdit);
+                    let original = state.json_detail.editor().content().to_owned();
+                    let keys = "iAhjklqynN/";
+                    for ch in keys.chars() {
+                        assert!(key(&mut state, KeyCombo::plain(Key::Char(ch))).is_empty());
+                    }
+                    assert_eq!(
+                        state.json_detail.editor().content(),
+                        format!("{keys}{original}")
+                    );
+                    assert!(state.json_detail.validation_error().is_some());
+
+                    let effects = key(&mut state, KeyCombo::ctrl(Key::Char('e')));
+                    assert!(matches!(effects.as_slice(), [Effect::OpenExternalEditor {
+                        target: ExternalEditorTarget::JsonbEditor, content
+                    }] if content == &format!("{keys}{original}")));
+
+                    let draft = r#"{"from":"vim"}"#;
+                    assert!(
+                        route(
+                            &mut state,
+                            Action::ExternalEditorFinished {
+                                target: ExternalEditorTarget::JsonbEditor,
+                                content: draft.to_owned()
+                            },
+                            Instant::now()
+                        )
+                        .is_empty()
+                    );
+                    assert_eq!(state.json_detail.editor().content(), draft);
+                    assert!(state.json_detail.validation_error().is_none());
+                    assert!(!state.result_interaction.cell_edit().has_pending_draft());
+                    assert!(state.result_interaction.pending_write_preview().is_none());
+
+                    assert!(key(&mut state, KeyCombo::plain(Key::Esc)).is_empty());
+                    assert_eq!(state.input_mode(), InputMode::Normal);
+                    assert_eq!(state.result_interaction.cell_edit().draft_value(), draft);
+                    assert!(state.result_interaction.pending_write_preview().is_none());
+                    assert!(!state.query.is_running());
+                }
+            }
+        }
+
+        #[test]
+        fn search_and_discard_keep_the_viewer_and_editor_separate() {
+            let mut state = state_with_json_cell();
+            open_detail(&mut state);
+            for ch in ['i', 'A'] {
+                assert!(key(&mut state, KeyCombo::plain(Key::Char(ch))).is_empty());
+                assert_eq!(state.input_mode(), InputMode::JsonDetail);
+            }
+            assert!(key(&mut state, KeyCombo::plain(Key::Char('e'))).is_empty());
+            assert_eq!(state.input_mode(), InputMode::JsonEdit);
+
+            let original = state.json_detail.editor().content().to_owned();
+            assert!(key(&mut state, KeyCombo::ctrl(Key::Char('f'))).is_empty());
+            assert!(dispatch(&mut state, InputEvent::Paste("dark".into())).is_empty());
+            assert_eq!(state.json_detail.search().input().content(), "dark");
+            assert_eq!(state.json_detail.editor().content(), original);
+            assert!(key(&mut state, KeyCombo::plain(Key::Enter)).is_empty());
+            assert!(!state.json_detail.search().is_active());
+            assert_eq!(state.input_mode(), InputMode::JsonEdit);
+
+            assert!(dispatch(&mut state, InputEvent::Paste("draft".into())).is_empty());
+            assert!(state.json_detail.has_pending_changes());
+            assert!(key(&mut state, KeyCombo::ctrl(Key::Char('g'))).is_empty());
+            assert_eq!(state.input_mode(), InputMode::Normal);
+            assert!(!state.result_interaction.cell_edit().has_pending_draft());
+        }
+    }
+
     mod reducer_chain {
         use super::*;
         use crate::model::shared::confirm_dialog::ConfirmIntent;
@@ -1148,9 +1232,6 @@ mod tests {
             reduce_app(&mut state, Action::JsonEnterEdit, now);
             assert_eq!(state.input_mode(), InputMode::JsonEdit);
 
-            reduce_app(&mut state, Action::JsonExitEdit, now);
-            assert_eq!(state.input_mode(), InputMode::JsonDetail);
-
             reduce_app(&mut state, Action::CloseModal(ModalKind::JsonDetail), now);
             assert_eq!(state.input_mode(), InputMode::Normal);
             assert!(!state.json_detail.is_active());
@@ -1208,7 +1289,6 @@ mod tests {
                 .json_detail
                 .editor_mut()
                 .set_content(r#"{"theme":"light","count":5}"#.to_string());
-            reduce_app(&mut state, Action::JsonExitEdit, now);
             reduce_app(&mut state, Action::CloseModal(ModalKind::JsonDetail), now);
 
             let effects = reduce_app(&mut state, Action::SubmitCellEditWrite, now);
@@ -1233,7 +1313,6 @@ mod tests {
                 .json_detail
                 .editor_mut()
                 .set_content(r#"{"theme":"light"}"#.to_string());
-            reduce_app(&mut state, Action::JsonExitEdit, now);
             reduce_app(&mut state, Action::CloseModal(ModalKind::JsonDetail), now);
 
             let effects = reduce_app(&mut state, Action::SubmitCellEditWrite, now);
@@ -1269,7 +1348,6 @@ mod tests {
                 .json_detail
                 .editor_mut()
                 .set_content(r#"{"theme":"light"}"#.to_string());
-            reduce_app(&mut state, Action::JsonExitEdit, now);
             reduce_app(&mut state, Action::CloseModal(ModalKind::JsonDetail), now);
 
             let effects = reduce_app(&mut state, Action::SubmitCellEditWrite, now);
@@ -1297,7 +1375,6 @@ mod tests {
                 .json_detail
                 .editor_mut()
                 .set_content("{invalid}".to_string());
-            reduce_app(&mut state, Action::JsonExitEdit, now);
             reduce_app(&mut state, Action::CloseModal(ModalKind::JsonDetail), now);
 
             let effects = reduce_app(&mut state, Action::SubmitCellEditWrite, now);
@@ -1319,7 +1396,6 @@ mod tests {
             reduce_app(&mut state, Action::OpenModal(ModalKind::JsonDetail), now);
             reduce_app(&mut state, Action::JsonEnterEdit, now);
             state.json_detail.editor_mut().set_content(String::new());
-            reduce_app(&mut state, Action::JsonExitEdit, now);
             reduce_app(&mut state, Action::CloseModal(ModalKind::JsonDetail), now);
 
             let effects = reduce_app(&mut state, Action::SubmitCellEditWrite, now);
@@ -1344,7 +1420,6 @@ mod tests {
                 .json_detail
                 .editor_mut()
                 .set_content("{ \"b\": 2, \"a\": 1 }".to_string());
-            reduce_app(&mut state, Action::JsonExitEdit, now);
             reduce_app(&mut state, Action::CloseModal(ModalKind::JsonDetail), now);
 
             let effects = reduce_app(&mut state, Action::SubmitCellEditWrite, now);
@@ -1367,7 +1442,6 @@ mod tests {
                 .json_detail
                 .editor_mut()
                 .set_content(r#""null""#.to_string());
-            reduce_app(&mut state, Action::JsonExitEdit, now);
             reduce_app(&mut state, Action::CloseModal(ModalKind::JsonDetail), now);
 
             let effects = reduce_app(&mut state, Action::SubmitCellEditWrite, now);

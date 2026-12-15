@@ -410,7 +410,7 @@ pub(in crate::update) fn route(state: &mut AppState, action: Action, now: Instan
             state.result_interaction.clear_staged_deletes();
             vec![]
         }
-        Action::ResultEnterCellEdit => browse::result::edit::result_enter_cell_edit(state, now),
+        Action::ResultEnterCellEdit => browse::result::edit::result_enter_cell_edit(state),
         Action::ResultOpenCellDetail => {
             browse::result::cell_detail::result_open_cell_detail(state, now)
         }
@@ -450,8 +450,7 @@ pub(in crate::update) fn route(state: &mut AppState, action: Action, now: Instan
             browse::result::detail_search::detail_yank_all(state, target)
         }
         Action::JsonEnterEdit => browse::result::json::json_enter_edit(state),
-        Action::JsonAppendInsert => browse::result::json::json_append_insert(state),
-        Action::JsonExitEdit => browse::result::json::json_exit_edit(state),
+        Action::JsonDiscardEdit => browse::result::json::discard_json_edit(state),
         Action::RowDetailYank => browse::result::row_detail::row_detail_yank(state),
         Action::RowDetailYankJson => browse::result::row_detail::row_detail_yank_json(state),
         Action::ErToggleSelection => modal::er_picker::er_toggle_selection(state),

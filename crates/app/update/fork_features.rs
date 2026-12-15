@@ -6,6 +6,7 @@ use crate::model::app_state::AppState;
 use crate::model::shared::input_mode::InputMode;
 use crate::policy::write::write_guardrails::stable_row_identity_for_preview;
 use crate::update::action::{Action, ExternalEditorTarget, ListMotion, ListTarget, ModalKind};
+use crate::update::browse::result::json::replace_json_draft;
 
 pub(super) fn reduce(state: &mut AppState, action: &Action, _now: Instant) -> Option<Vec<Effect>> {
     if let Some(effects) = super::connection::file_picker::reduce(state, action) {
@@ -49,7 +50,11 @@ pub(super) fn reduce(state: &mut AppState, action: &Action, _now: Instant) -> Op
                 ExternalEditorTarget::SqlEditor if state.sql_editor_active() => {
                     state.sql_modal.editor().content().to_string()
                 }
-                ExternalEditorTarget::JsonbEditor if state.input_mode() == InputMode::JsonEdit => {
+                ExternalEditorTarget::JsonbEditor
+                    if state.input_mode() == InputMode::JsonEdit
+                        && state.json_detail.is_active()
+                        && !state.json_detail.search().is_active() =>
+                {
                     state.json_detail.editor().content().to_string()
                 }
                 _ => return Some(vec![]),
@@ -70,8 +75,9 @@ pub(super) fn reduce(state: &mut AppState, action: &Action, _now: Instant) -> Op
             target: ExternalEditorTarget::JsonbEditor,
             content,
         } => {
-            state.json_detail.editor_mut().set_content(content.clone());
-            state.json_detail.validate_editor_content();
+            if state.input_mode() == InputMode::JsonEdit && state.json_detail.is_active() {
+                replace_json_draft(state, content.clone());
+            }
         }
         Action::ExternalEditorFailed(error) => state.messages.set_error(error.to_string()),
         _ => return None,
@@ -132,6 +138,9 @@ fn sql_for_selection(state: &AppState, kind: GenerateSqlKind) -> Option<String> 
 
 #[cfg(test)]
 mod tests {
+    use crate::domain::ConnectionId;
+    use crate::model::browse::json_detail::JsonDetailState;
+    use crate::test_support::endpoint;
     use std::sync::Arc;
 
     use super::*;
@@ -276,7 +285,13 @@ mod tests {
         assert!(effects.is_empty());
         assert_eq!(state.sql_modal.editor().content(), "DELETE FROM users");
         assert!(matches!(state.sql_modal.status(), SqlModalStatus::Ready));
-        state.json_detail.enter_edit();
+        state.session.activate_connection(
+            &ConnectionId::new(),
+            "postgres",
+            &endpoint::postgres("postgres://localhost/test"),
+        );
+        state.json_detail = JsonDetailState::open(0, 0, "settings".into(), "{}".into());
+        state.modal.set_mode(InputMode::JsonEdit);
         reduce(
             &mut state,
             &Action::ExternalEditorFinished {

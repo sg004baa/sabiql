@@ -306,7 +306,10 @@ y | Execute the confirmed statement
 Esc | Cancel and return to editor
 Esc / q | Close editor
 Ctrl+E | Edit JSON in $EDITOR
-Esc | Return to Normal mode
+Ctrl+F | Search JSON draft
+Ctrl+Y | Copy JSON draft
+Esc | Return to the grid with the JSON draft
+Ctrl+G | Return to the grid without staging JSON edits
 # Some(PostgreSQL) Default 8, Some(MySQL) Default 8
 [Advanced]
 y | Copy full cell text
@@ -340,13 +343,14 @@ Alt+A | Select/deselect all tables
 type | Type to filter
 Esc | Close
 y | Copy full JSON
-i / A | Enter Insert mode / append at line end
+e | Open JSON editor
 / | Search JSON text
 h / l / ← / → | Move cursor left / right
 j / k / ↓ / ↑ / Ctrl+N / Ctrl+P | Move cursor down / up
 0 / $ / w / b / Home / End | Move by word or line boundary
 gg / G / H / M / L | Jump by buffer or viewport
 Esc / q | Close JSON detail
+F3 / Shift+F3 | Jump to next / previous JSON search result
 # Some(PostgreSQL) Ide 2, Some(MySQL) Ide 2
 [Open / Switch]
 T / / | Open Table Picker
@@ -410,13 +414,14 @@ Alt+A | Select/deselect all tables
 type | Type to filter
 Esc | Close
 y | Copy full JSON
-i / A | Enter Insert mode / append at line end
+e | Open JSON editor
 / | Search JSON text
 h / l / ← / → | Move cursor left / right
 j / k / ↓ / ↑ / Ctrl+N / Ctrl+P | Move cursor down / up
 0 / $ / w / b / Home / End | Move by word or line boundary
 gg / G / H / M / L | Jump by buffer or viewport
 Esc / q | Close JSON detail
+F3 / Shift+F3 | Jump to next / previous JSON search result
 # Some(SQLite) Default 2
 [Open / Switch]
 Ctrl+P / / | Open Table Picker

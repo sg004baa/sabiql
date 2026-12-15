@@ -1,5 +1,5 @@
 ---
-source: src/tests/render_snapshots/result_pane.rs
+source: crates/sabiql/src/tests/render_snapshots/result_pane.rs
 expression: output
 ---
 ╭ JSON Edit ── settings (json) ────────────────────────────────────────────────────────────────────────────────────────────────────╮
@@ -36,4 +36,4 @@ expression: output
 │                                                                                                                                  │
 │                                                                                                                                  │
 │✓ Valid JSON                                                                                                                      │
-╰ Esc: Normal ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╰ ^E: External Edit │ ^F: Search │ Esc: Keep draft │ ^G: Discard edits ────────────────────────────────────────────────────────────╯
