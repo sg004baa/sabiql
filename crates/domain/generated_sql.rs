@@ -190,6 +190,29 @@ mod tests {
     }
 
     #[test]
+    fn mysql_generated_sql_quotes_charset_introducers_but_keeps_other_underscore_names() {
+        let columns = ["_utf8mb4", "_foo2"].map(str::to_owned);
+        let rows = vec![vec![QueryValue::SqlLiteral("7".into()), QueryValue::Null]];
+        let identities = vec![vec![(
+            "_utf8mb4".into(),
+            QueryValue::SqlLiteral("7".into()),
+        )]];
+        let sql = generate_sql(
+            DatabaseType::MySQL,
+            GenerateSqlKind::Select,
+            "_latin1",
+            "_binary",
+            &columns,
+            &rows,
+            &identities,
+        );
+        assert_eq!(
+            sql.as_deref(),
+            Some("SELECT `_utf8mb4`, _foo2\nFROM `_latin1`.`_binary`\nWHERE (`_utf8mb4` = 7);")
+        );
+    }
+
+    #[test]
     fn insert_preserves_null_text_numbers_and_binary_values() {
         let columns = ["nothing", "text", "number", "bytes"].map(str::to_string);
         let rows = vec![vec![

@@ -2402,6 +2402,32 @@ mod tests {
         }
 
         #[test]
+        fn mysql_table_completion_quotes_charset_introducers_only() {
+            let e = engine();
+            let mut metadata = DatabaseMetadata::new("app".to_string());
+            metadata.table_summaries = ["_latin1", "_foo2"]
+                .map(|name| TableSummary::new("app".into(), name.into(), None))
+                .into();
+            let sql = "SELECT * FROM _";
+            let candidates = e.get_candidates_for_database(
+                sql,
+                sql.chars().count(),
+                Some(&metadata),
+                None,
+                CompletionDatabaseScope {
+                    database_type: DatabaseType::MySQL,
+                    active_database: Some("app"),
+                },
+            );
+
+            for name in ["`_latin1`", "_foo2"] {
+                assert!(candidates.iter().any(|candidate| {
+                    candidate.text == name && candidate.kind == CompletionKind::Table
+                }));
+            }
+        }
+
+        #[test]
         fn mysql_insert_and_replace_target_columns_are_completed() {
             let e = engine();
             let metadata = metadata();

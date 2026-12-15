@@ -39,24 +39,52 @@ const RESERVED: &[&str] = &[
     "XOR", "YEAR_MONTH", "ZEROFILL",
 ];
 
+// MySQL lexes an underscore followed by a known character set as an introducer,
+// not an identifier. Include the legacy utf8 alias as well as utf8mb3.
+// https://dev.mysql.com/doc/refman/8.4/en/charset-charsets.html
+// https://dev.mysql.com/doc/refman/8.4/en/charset-unicode-utf8.html
+#[rustfmt::skip]
+const CHARSET_NAMES: &[&str] = &[
+    "ARMSCII8", "ASCII", "BIG5", "BINARY", "CP1250", "CP1251", "CP1256", "CP1257", "CP850",
+    "CP852", "CP866", "CP932", "DEC8", "EUCJPMS", "EUCKR", "GB18030", "GB2312", "GBK",
+    "GEOSTD8", "GREEK", "HEBREW", "HP8", "KEYBCS2", "KOI8R", "KOI8U", "LATIN1", "LATIN2",
+    "LATIN5", "LATIN7", "MACCE", "MACROMAN", "SJIS", "SWE7", "TIS620", "UCS2", "UJIS",
+    "UTF16", "UTF16LE", "UTF32", "UTF8", "UTF8MB3", "UTF8MB4",
+];
+
 /// Format one raw name for editable SQL. A dot can be part of a name.
 /// Internal execution paths continue to quote unconditionally.
 pub fn editable_identifier(name: &str) -> String {
     if name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-        && RESERVED
-            .binary_search(&name.to_ascii_uppercase().as_str())
-            .is_err()
     {
-        name.to_owned()
-    } else {
-        quote_identifier(name)
+        let upper = name.to_ascii_uppercase();
+        let is_charset_introducer = upper
+            .strip_prefix('_')
+            .is_some_and(|charset| CHARSET_NAMES.binary_search(&charset).is_ok());
+        if !is_charset_introducer && RESERVED.binary_search(&upper.as_str()).is_err() {
+            return name.to_owned();
+        }
     }
+    quote_identifier(name)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mysql_charset_introducers_are_quoted_case_insensitively() {
+        assert!(CHARSET_NAMES.is_sorted());
+        for charset in CHARSET_NAMES {
+            let name = format!("_{}", charset.to_ascii_lowercase());
+            assert_eq!(editable_identifier(&name), format!("`{name}`"));
+        }
+        assert_eq!(editable_identifier("_UtF8MB4"), "`_UtF8MB4`");
+        for name in ["_foo2", "_binary_code", "__latin1"] {
+            assert_eq!(editable_identifier(name), name);
+        }
+    }
 
     #[test]
     fn only_ordinary_identifiers_are_bare_and_keep_their_case() {
